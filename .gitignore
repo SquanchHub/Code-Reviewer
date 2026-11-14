@@ -1,0 +1,47 @@
+# Secrets and credentials: never commit these (requirements.md, R2)
+.env
+.env.*
+!.env.template
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+application_default_credentials.json
+id_rsa*
+id_ed25519*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+dist/
+build/
+out/
+.next/
+.nuxt/
+.svelte-kit/
+.parcel-cache/
+.turbo/
+.vite/
+*.tsbuildinfo
+coverage/
+.coverage
+htmlcov/
+*.log
+
+# Local data
+mysql_data/
+*.db
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json

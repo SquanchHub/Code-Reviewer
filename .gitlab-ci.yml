@@ -1,0 +1,92 @@
+# Starting pipeline for the final project. See requirements.md, T5 and T6.
+#
+# - The `lint` and `test` stages must each have at least one job that runs
+#   real checks: a linter (and a type check if your language has one), and
+#   unit tests with the model mocked.
+# - The jobs below are for the course stack: a Python backend in backend/
+#   and a TypeScript frontend in frontend/. Each job starts only when its
+#   files exist, so the pipeline passes before you have written any code.
+#   Adjust the paths to your layout. If you use a different stack, replace
+#   these jobs with jobs for your tools, and keep the stage names.
+# - Keep the SAST and secret-detection templates. Do not remove, skip or
+#   weaken any check (for example with `allow_failure` or `|| true`).
+# - Add a deploy job from main (T6), or, for an approved local-run
+#   application, a smoke-test job.
+
+stages:
+  - lint
+  - test
+  - secret-detection
+  - deploy
+
+variables:
+  SECRET_DETECTION_ENABLED: 'true'
+
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
+sast:
+  stage: test
+
+secret_detection:
+  stage: secret-detection
+
+# --- lint ------------------------------------------------------------------
+
+python-lint:
+  stage: lint
+  image: python:3.12-slim
+  rules:
+    - exists:
+        - backend/**/*.py
+  script:
+    - pip install --quiet ruff
+    - ruff check backend
+
+typescript-typecheck:
+  stage: lint
+  image: node:20
+  rules:
+    - exists:
+        - frontend/package.json
+  script:
+    - cd frontend
+    - npm ci || npm install
+    - npx tsc --noEmit
+
+# --- test ------------------------------------------------------------------
+
+backend-tests:
+  stage: test
+  image: python:3.12-slim
+  rules:
+    - exists:
+        - backend/tests/**/*.py
+  variables:
+    # Your tests must mock the model, so they need no credentials.
+    MODEL_PROVIDER: mock
+  script:
+    - cd backend
+    - if [ -f requirements.txt ]; then pip install --quiet -r requirements.txt; else pip install --quiet -e .; fi
+    - pip install --quiet pytest
+    - pytest -q
+
+# --- deploy (add yours) ------------------------------------------------------
+#
+# deploy:             # sign in with no stored secret: see requirements.md, T6,
+#   stage: deploy      # and the P3 deployment guide (Workload Identity Federation)
+#   rules:
+#     - if: $CI_COMMIT_BRANCH == "main"
+#   id_tokens:
+#     GITLAB_OIDC_TOKEN:
+#       aud: https://git.doit.wisc.edu     # as in the P3 guide
+#   variables:         # not secret: project ID, WIF_PROVIDER, DEPLOY_SA
+#     ...
+#   script:
+#     - ...            # the Lecture 14 / P3 Compute Engine deploy
+#
+# smoke-test:          # required instead of deploy for an approved local-run app
+#   stage: deploy
+#   ...                # docker compose up, wait, call /health and one real
+#                      # API call with the model mocked, docker compose down
