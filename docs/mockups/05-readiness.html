@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viva mock-up &middot; Readiness</title><style>*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:#f4f5f8;color:#1a1d23;min-height:100vh}
+header{background:#fff;border-bottom:1px solid #e3e5ea;padding:12px 28px;display:flex;align-items:center;gap:24px}
+.logo{font-weight:800;font-size:20px;color:#4338ca;text-decoration:none}
+nav{display:flex;gap:10px;flex-wrap:wrap}
+nav a{color:#555b66;text-decoration:none;font-size:13.5px;padding:4px 8px;border-radius:6px}
+nav a.active{background:#eef0ff;color:#4338ca;font-weight:600}
+.badge{margin-left:auto;background:#fff7e0;color:#8a6400;border:1px solid #eadfb2;font-size:11.5px;padding:3px 8px;border-radius:999px;font-weight:600}
+main{max-width:860px;margin:32px auto;padding:0 20px}
+.card{background:#fff;border:1px solid #e3e5ea;border-radius:12px;padding:22px;margin-bottom:18px}
+h1{font-size:22px;margin-bottom:6px}h2{font-size:16px;margin-bottom:10px}
+.muted{color:#6b7280;font-size:13.5px}
+.btn{display:inline-block;background:#4338ca;color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;font-size:14px;font-weight:600;border:none;cursor:pointer}
+.btn.ghost{background:#fff;color:#4338ca;border:1.5px solid #c7cbf5}
+.chip{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:#e8f1fd;color:#1d4ed8;border:1px solid #c9ddf8;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.bar{height:8px;border-radius:999px;background:#edeef2;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%}
+input,textarea{width:100%;border:1.5px solid #d6d9e0;border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit;margin:6px 0 14px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #eceef2}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280}
+pre{background:#f6f7f9;border:1px solid #e3e5ea;border-radius:8px;padding:12px;font-size:12.5px;overflow:auto;margin:10px 0}
+.ok{background:#e9f7ec;border:1px solid #c4e6cc;color:#14532d;border-radius:8px;padding:10px 14px;font-size:13.5px;margin-bottom:16px}
+.drop{border:2px dashed #c3c8d4;border-radius:12px;padding:34px;text-align:center;color:#6b7280;margin-bottom:14px}
+.score{border-left:4px solid #16a34a;background:#f6fef8;border-radius:0 8px 8px 0;padding:12px 16px;margin-top:14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:16px}
+</style></head>
+<body><header><a class="logo" href="01-sign-in.html">Viva</a><nav><a href="01-sign-in.html">Sign in</a><a href="02-repos.html">My repos</a><a href="03-upload-codemap.html">Upload &amp; code map</a><a href="04-interview.html">Mock review</a><a href="05-readiness.html" class="active">Readiness</a><a href="06-instructor.html">Instructor</a></nav>
+<span class="badge">MOCK-UP &middot; fake data, no backend</span></header>
+<main>
+<h1>Readiness &mdash; p3-recipe-planner</h1><p class="muted" style="margin-bottom:16px">What you can explain well, and what would trip you up in the real review.</p>
+<div class="card">
+<table><tr><th>Area</th><th style="width:45%">Readiness</th><th></th></tr>
+<tr><td><span class="chip">api/routes.py</span></td><td><div class="bar"><i style="width:85%;background:#16a34a"></i></div></td><td class="muted">85%</td></tr>
+<tr><td><span class="chip">db/models.py</span></td><td><div class="bar"><i style="width:70%;background:#16a34a"></i></div></td><td class="muted">70%</td></tr>
+<tr><td><span class="chip">frontend/</span></td><td><div class="bar"><i style="width:55%;background:#f59e0b"></i></div></td><td class="muted">55%</td></tr>
+<tr><td><span class="chip">services/planner.py</span></td><td><div class="bar"><i style="width:40%;background:#dc2626"></i></div></td><td class="muted">40%</td></tr></table></div>
+<div class="card"><h2>Weakest areas</h2>
+<p class="muted">services/planner.py &mdash; 3 of 4 questions missed: why greedy, what happens on constraint clashes, why no backtracking.</p>
+<p style="margin-top:14px"><a class="btn" href="04-interview.html">Re-practice these &rarr;</a></p></div>
+<p class="muted">Practice sessions are recorded as xAPI statements. Your readiness data is private to you.</p></main></body></html>
