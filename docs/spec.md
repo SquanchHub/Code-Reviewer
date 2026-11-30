@@ -29,9 +29,10 @@ so reviewers can trace them; the sections below are written to the new plan.
 | Question types steer toward **why, what-if, trade-off and "how would you change this"**, not "what does this line do". | This matches what real oral code reviews ask. |
 | Students can optionally attach the **assignment spec** (a text or Markdown file) as context. | Question quality depends on the model knowing what the assignment asked for. |
 | The **heat map and the re-practice queue merge into one Readiness report**: the mastery-coloured Feature Graph plus a "practice these next" list (the Review Path). | Three views of the same scores were redundant. |
-| **No single "readiness %"**. The report shows counts per band and the evidence behind each. | LLM scores are uncertain. One number invites false confidence. (The mock-ups' "62%" will be replaced.) |
+| **No single "readiness %"**. The report shows counts per band and the evidence behind each. | LLM scores are uncertain. One number invites false confidence. The mock-ups now show band counts instead of percentages. |
 | Secret scrub uses an **existing scanner (`detect-secrets`)** plus file-name rules, not our own regexes. | Fewer false negatives, less code to maintain. |
-| **Runtime Tracer** (predict a return value, then run it in a sandbox) is added as a **should-have**, limited to pure functions with JSON-serializable inputs. Branch and call-path predictions are cut. | Its scoring is fully deterministic, which balances the LLM scoring. But real reviews rarely ask for return values, and most interesting student functions need a database or a request, so it must not delay the must-haves. |
+| **Runtime Tracer** (predict a return value, then run it in a sandbox container) is a **stretch goal**, limited to pure functions with JSON-serializable inputs. Branch and call-path predictions are cut. | Its scoring is fully deterministic, which balances the LLM scoring. But real reviews rarely ask for return values, most interesting student functions need a database or a request, and the sandbox is real infrastructure work, so it must not delay the must-haves. |
+| **Three roles in the main plan: student, instructor and admin**, with **courses** tying them together. The instructor gets an anonymized class view and reviews disputed scores. The admin manages accounts, courses and enrollment. | Students are the main users, but instructors run the reviews and someone has to manage who belongs to which course. This also meets the course's scope floor for a team of four (3 roles). An AI reviewer that grades students for instructors stays a stretch goal. |
 | An **MCP / Claude plugin interface is out of scope**. At most it is a thin nice-to-have adapter over the same API after submission. | The course requires a browser frontend, and all model calls must go through our backend. |
 
 ## Stack
@@ -42,16 +43,19 @@ so reviewers can trace them; the sections below are written to the new plan.
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic 2 | Course stack. All model calls go through it. Ingestion runs in a separate worker container that uses the same code. |
 | Database | MySQL 8 | Course stack, as in the proposal. |
 | Model provider and model | Gemini on Vertex AI, Flash tier (exact version pinned in `backend/config.py` and in `eval/results.json`) | Course default, paid with the education credit. |
-| Hosting | GCP Compute Engine (Lecture 14 pattern), Docker Compose | Services: `frontend`, `backend`, `worker`, `mysql`, `sandbox`. Deployed from `main` by the CI deploy job with Workload Identity Federation, so no secret is stored. |
-| Sandbox (should-have) | A separate pre-warmed Python 3.12 container | `--network none`, read-only root filesystem, non-root user, 256 MB memory, 2 s wall-clock limit per call. The backend sends it only one function and its arguments as JSON. |
+| Hosting | GCP Compute Engine (Lecture 14 pattern), Docker Compose | Services: `frontend`, `backend`, `worker`, `mysql` (plus `sandbox` if the stretch tracer is built). Deployed from `main` by the CI deploy job with Workload Identity Federation, so no secret is stored. |
+| Sandbox (stretch) | A separate pre-warmed Python 3.12 container | `--network none`, read-only root filesystem, non-root user, 256 MB memory, 2 s wall-clock limit per call. The backend sends it only one function and its arguments as JSON. |
 | Static analysis | Python `ast` (standard library), `detect-secrets` | No model involvement. |
 
 ## Data model
 
 | Table / collection | Fields | Relations |
 |---|---|---|
-| `users` | id, username, password_hash, role (`student`/`instructor`), display_name, share_with_instructor (bool), created_at | Has many `repos`. |
-| `repos` | id, owner_id, name, status (`queued`/`scrubbing`/`parsing`/`ready`/`failed`), error, file_count, uploaded_at | Belongs to `users`. Has many `repo_files`, `symbols`, `features`, `review_sessions`. |
+| `users` | id, username, password_hash, role (`student`/`instructor`/`admin`), display_name, share_with_instructor (bool), active (bool), created_at | Has many `repos` and `enrollments`. |
+| `courses` | id, code (e.g. `CS639`), term, name, created_by | Has many `enrollments` and `repos`. Created by an admin. |
+| `enrollments` | course_id, user_id, course_role (`student`/`instructor`) | Join table between `users` and `courses`. Decides which instructor sees which class and which flags. |
+| `audit_log` | id, actor_id, action (e.g. `role_changed`, `user_deleted`, `band_changed`), target_type, target_id, detail_json, at | Written by code on every admin action and every instructor band change. Read by admins. |
+| `repos` | id, owner_id, course_id, name, status (`queued`/`scrubbing`/`parsing`/`ready`/`failed`), error, file_count, uploaded_at | Belongs to `users` and `courses`. Has many `repo_files`, `symbols`, `features`, `review_sessions`. |
 | `repo_files` | id, repo_id, path, sha256, line_count, content (scrubbed text), redaction_count | Belongs to `repos`. Citations resolve against `content`. |
 | `assignment_specs` | id, repo_id, filename, content (text, ≤ 50 KB) | Optional, one per repo. Passed to the model as data. |
 | `symbols` | id, repo_id, file_id, qualname, kind (`function`/`method`/`class`), start_line, end_line, is_entry_point, entry_kind (`route`/`main`/`cli`), is_pure (bool, from the purity check) | Graph nodes. Belong to `repo_files`. |
@@ -62,12 +66,16 @@ so reviewers can trace them; the sections below are written to the new plan.
 | `review_sessions` | id, repo_id, user_id, started_at, ended_at, time_budget_min, status | Has many `answers`. |
 | `answers` | id, session_id, question_id, parent_answer_id (follow-ups), text, band (`strong`/`partial`/`weak`/`not_yet`), evidence_quote, evidence_cite, explanation (unlocked after the attempt), scored_by_model_at | One per question asked. Follow-ups link to their parent answer. |
 | `score_flags` | id, answer_id, reason, status (`open`/`upheld`/`changed`), reviewer_id, new_band, resolved_at | A student disputes a score. An instructor reviews it anonymously. |
-| `trace_runs` | id, user_id, symbol_id, args_json, predicted_json, actual_json, outcome (`match`/`mismatch`/`error`/`timeout`/`rejected`), stdout, ran_at | Should-have (Runtime Tracer). |
-| `mastery` | user_id, feature_id, band, updated_at | Derived from `answers` and `trace_runs` by code. Drives the graph colours and the Review Path. |
-| `xapi_statements` | id, user_id, verb, object_type, object_id, result_json, timestamp | Should-have. One xAPI statement per answer and per trace. |
+| `mastery` | user_id, feature_id, band, updated_at | Derived from `answers` by code (and from `trace_runs` if the tracer is built). Drives the graph colours and the Review Path. |
+| `xapi_statements` | id, user_id, verb, object_type, object_id, result_json, timestamp | Should-have. One xAPI statement per answer. |
+| `trace_runs` | id, user_id, symbol_id, args_json, predicted_json, actual_json, outcome (`match`/`mismatch`/`error`/`timeout`/`rejected`), stdout, ran_at | Stretch (Runtime Tracer). |
 
 ```mermaid
 erDiagram
+  users ||--o{ enrollments : has
+  courses ||--o{ enrollments : has
+  courses ||--o{ repos : contains
+  users ||--o{ audit_log : acts_in
   users ||--o{ repos : owns
   repos ||--o{ repo_files : has
   repos ||--o| assignment_specs : has
@@ -94,10 +102,10 @@ backend checks this on every request (see Roles and access control).
 |---|---|---|---|
 | POST | `/auth/login` | Checks the password and sets an httpOnly session cookie (JWT). | Anyone |
 | POST | `/auth/logout` | Clears the cookie. | Signed in |
-| GET | `/me` | Current user and role. | Signed in |
+| GET | `/me` | Current user, role and enrolled courses. | Signed in |
 | PATCH | `/me/sharing` | Opt in or out of the anonymized instructor view. | Student |
 | GET | `/repos` | List my repos with status and band counts. | Student |
-| POST | `/repos` | Upload a zip (≤ 20 MB, ≤ 2,000 files) and queue ingestion. | Student |
+| POST | `/repos` | Upload a zip (≤ 20 MB, ≤ 2,000 files) for one of my courses and queue ingestion. | Student (enrolled in that course) |
 | GET | `/repos/{id}` | Repo status, scrub report (redaction counts per file, never the secrets) and parse errors. | Owner |
 | DELETE | `/repos/{id}` | Delete the repo and everything derived from it. | Owner |
 | POST | `/repos/{id}/spec` | Attach or replace the assignment spec text. | Owner |
@@ -111,40 +119,66 @@ backend checks this on every request (see Roles and access control).
 | POST | `/sessions/{sid}/end` | End the session and update `mastery`. | Owner |
 | POST | `/answers/{aid}/flag` | Dispute a score with a reason. | Owner |
 | GET | `/repos/{id}/report` | Readiness report: band counts per feature, mastery-coloured graph data, Review Path. | Owner |
-| GET | `/repos/{id}/traceable` | List pure, traceable functions (should-have). | Owner |
-| POST | `/traces` | Submit a prediction for a function and arguments, run it in the sandbox, and return predicted vs actual (should-have). | Owner |
-| GET | `/instructor/class-readiness` | Anonymized band counts per question type and theme, only for students who opted in. | Instructor |
-| GET | `/instructor/flags` | Open score flags, anonymized (question, answer, evidence, band, no name). | Instructor |
-| POST | `/instructor/flags/{flag_id}` | Uphold a score or change its band. | Instructor |
+| GET | `/instructor/courses` | Courses I teach, with opted-in student counts and open flag counts. | Instructor |
+| GET | `/instructor/courses/{cid}/readiness` | Anonymized band counts per feature theme and question type for students who opted in. Returns nothing below 5 opted-in students. | Instructor of that course |
+| GET | `/instructor/courses/{cid}/flags` | Open disputed scores, anonymized (question, cited code, answer, evidence, band; no name). | Instructor of that course |
+| POST | `/instructor/flags/{flag_id}` | Uphold a score or change its band, with a reason. Written to `audit_log`. | Instructor of that course |
+| GET | `/admin/users` | List accounts with role, active state and course count. | Admin |
+| POST | `/admin/users` | Create an account (synthetic users only) with a role and a temporary password. | Admin |
+| PATCH | `/admin/users/{uid}` | Change role or deactivate. The last active admin can't be demoted. | Admin |
+| DELETE | `/admin/users/{uid}` | Delete an account and all its repos, sessions and scores. | Admin |
+| GET | `/admin/courses` | List courses with enrollment counts. | Admin |
+| POST | `/admin/courses` | Create a course. | Admin |
+| POST | `/admin/courses/{cid}/enrollments` | Add a user to a course as student or instructor. | Admin |
+| DELETE | `/admin/courses/{cid}/enrollments/{uid}` | Remove a user from a course. | Admin |
+| GET | `/admin/audit` | Read the audit log (filter by actor, action, date). | Admin |
+| GET | `/admin/status` | Ingestion queue depth, failed uploads and model error/timeout counts for the last 24 h. | Admin |
 | GET | `/health` | Liveness for the deploy and smoke-test jobs. | Anyone |
+
+Stretch (only if the Runtime Tracer is built):
+
+| Method | Path | What it does | Who can call it (role) |
+|---|---|---|---|
+| GET | `/repos/{id}/traceable` | List pure, traceable functions. | Owner |
+| POST | `/traces` | Submit a prediction for a function and arguments, run it in the sandbox, and return predicted vs actual. | Owner |
 
 ## Screens
 
 | # | Screen | Role(s) | Mock-up | What the user does there |
 |---|---|---|---|---|
-| 1 | Sign in | All | `docs/mockups/01-sign-in.html` | Sign in. Roles are student and instructor. |
+| 1 | Sign in | All | `docs/mockups/01-sign-in.html` | Sign in. Each role lands on its own home screen (student: 2, instructor: 6, admin: 7). |
 | 2 | My repositories | Student | `docs/mockups/02-repos.html` | See uploaded repos with status and band counts (not a %). Upload or continue practice. |
-| 3 | Upload & Feature Graph | Student | `docs/mockups/03-upload-codemap.html` (to be updated from code map to graph) | Drop the zip, optionally attach the assignment spec, read the scrub report, then browse features as call graphs (names and arrows only; dashed edges are unresolved calls). |
+| 3 | Upload & Feature Graph | Student | `docs/mockups/03-upload-codemap.html` | Pick the course, drop the zip, optionally attach the assignment spec, read the scrub report, then browse features as call graphs (names and arrows only; dashed edges are unresolved calls). |
 | 4 | Mock review | Student | `docs/mockups/04-interview.html` | Answer timed questions. After each attempt, see the band, the quoted evidence and the explanation. Flag a score. |
-| 5 | Readiness report | Student | `docs/mockups/05-readiness.html` (to be updated) | See the graph coloured by mastery, band counts per feature, and the Review Path ("practice these next", in a time budget). Start a focused session. |
-| 6 | Instructor view | Instructor | `docs/mockups/06-instructor.html` | See anonymized class weak spots by theme. Review flagged scores and uphold or change them. |
-| 7 | Runtime Tracer (should-have) | Student | none yet | Pick a traceable function, enter arguments and a predicted return value, run it, and compare predicted vs actual. |
+| 5 | Readiness report | Student | `docs/mockups/05-readiness.html` | See the graph coloured by mastery, band counts per feature, and the Review Path ("practice these next", in a time budget). Start a focused session. |
+| 6 | Instructor view | Instructor | `docs/mockups/06-instructor.html` | Pick a course. See anonymized class weak spots by theme. Review disputed scores and uphold or change them. |
+| 7 | Admin console | Admin | `docs/mockups/07-admin.html` | Create and deactivate accounts, set roles, create courses, enroll students and instructors, read the audit log and system status. |
+
+Stretch: a Runtime Tracer screen (pick a traceable function, enter arguments and a predicted
+return value, run it, compare predicted vs actual). No mock-up until it is started.
 
 ## Roles and access control
 
-- **Student**: uploads repos and sees, practises and deletes only their own repos, sessions,
-  scores and traces. Chooses whether their results (anonymized) appear in the instructor view.
-- **Instructor**: sees anonymized, aggregated class readiness for students who opted in, and
-  the review queue of flagged scores without student names. Cannot see repos, code or any
-  student's identity. Can change a flagged band; the change is recorded on the flag.
-- **Review view**: the flagged-score queue is the review view that, with the two roles, meets
-  the scope floor for a team of four.
+- **Student**: uploads repos to courses they're enrolled in, and sees, practises and deletes
+  only their own repos, sessions and scores. Chooses whether their results (anonymized) appear
+  in the instructor view. Can dispute any score.
+- **Instructor**: for courses where they are enrolled as instructor only: sees anonymized,
+  aggregated class readiness for students who opted in (nothing is shown below 5 opted-in
+  students, so no one can be singled out), and reviews disputed scores without student names.
+  Cannot see repos beyond the cited lines of a disputed question, and never sees a student's
+  identity. Every band change is written to `audit_log`.
+- **Admin**: manages accounts (create, set role, deactivate, delete), courses and enrollments,
+  and reads the audit log and system status. Cannot see repos, code, answers or scores; admin
+  is for running the service, not for reading student work. The last active admin can't be
+  demoted or deleted.
 - **Enforcement**: every request carries a signed httpOnly JWT cookie. A FastAPI dependency
-  `current_user` loads the user. `require_role("instructor")` guards `/instructor/*`. Every
-  repo-, session-, answer- and trace-scoped route loads the row joined to `owner_id` and returns
+  `current_user` loads the user and rejects deactivated accounts. `require_role("instructor")`
+  guards `/instructor/*` and `require_role("admin")` guards `/admin/*`. Course-scoped
+  instructor routes also check `enrollments` for `course_role = instructor` in that course.
+  Every repo-, session- and answer-scoped route loads the row joined to `owner_id` and returns
   404 (not 403) when it doesn't belong to the caller. Instructor queries select from aggregate
-  SQL views that never include `users.id` or `display_name`. Accounts are seeded with synthetic
-  users; there is no real NetID sign-in and no real personal data.
+  SQL views that never include `users.id`, `username` or `display_name`. Accounts are seeded
+  with synthetic users; there is no real NetID sign-in and no real personal data.
 
 ## AI pipeline
 
@@ -193,16 +227,17 @@ backend checks this on every request (see Roles and access control).
     like any other answer.
   - *Secrets*: `detect-secrets` plus file-name rules (`.env*`, `*.pem`, `id_rsa*`, `*.key`)
     redact before any content is stored or sent to the model.
-  - *Trace arguments*: never sent to the model. They are parsed as JSON only.
+  - *Trace arguments* (stretch): never sent to the model. They are parsed as JSON only.
 - **Behavior when the model is slow, wrong or unavailable**: model calls time out at 30 s and
   retry once with backoff. Ingestion keeps the graph (no model needed) and marks feature names
   "pending". During a review the UI shows "Reviewer is unavailable; your progress is saved" and
   the session can resume. Invalid output is dropped or marked "not scored", never shown
-  unchecked. The graph, report and tracer keep working without the model.
+  unchecked. The graph, the report, the instructor view and the admin console keep working
+  without the model.
 - **Where a person can see why and override**: every band shows the quoted evidence and the
-  cited code next to it. The student can flag any score. An instructor reviews the flag
-  (without the student's name) and can change the band, and mastery is recomputed. Students
-  can delete a repo and all derived data.
+  cited code next to it. The student can flag any score. An instructor of that course reviews
+  the flag (without the student's name) and can change the band, and mastery is recomputed.
+  Students can delete a repo and all derived data; an admin can delete a whole account.
 
 ## Acceptance criteria
 
@@ -213,47 +248,64 @@ backend checks this on every request (see Roles and access control).
 | Question generation | Each test repo gets ≥ 10 shown questions. 100% of shown questions have citations that resolve and name a real symbol. At least 3 question types appear. No question explains the code. |
 | Mock review | A student can complete a timed session of ≥ 5 questions including at least one follow-up. Each answer gets a band, a verbatim quote from the answer and a code citation, or "not scored". The explanation is returned only after the answer is submitted. A model outage mid-session shows the saved-progress message and the session resumes. |
 | Readiness report and Review Path | After a session, the report shows band counts per feature, the graph coloured by mastery and an ordered practice list (weakest first; call order when there is no data) that fits the chosen time budget. No single readiness percentage appears. |
-| Score flag and instructor review | A student flags a score. The instructor sees it without the student's name, changes the band, and the student's report updates. The instructor gets 404 for any repo or file endpoint. |
-| Access control | Automated tests show that a second student gets 404 on every repo-, session-, answer- and trace-scoped endpoint of the first student. |
+| Instructor view and disputed scores | A student in CS639 flags a score. The CS639 instructor sees it without the student's name, changes the band with a reason, the student's report updates, and the change appears in the audit log. An instructor of another course doesn't see the flag. The class view shows nothing when fewer than 5 students opted in. |
+| Admin console | An admin creates a course, creates a student and an instructor, enrolls both, and the student can then upload to that course. Deactivating the student blocks their next request. Demoting the last admin is refused. Every action appears in the audit log. |
+| Access control | Automated tests show that a second student gets 404 on every repo-, session- and answer-scoped endpoint of the first student; a student gets 403 on every `/instructor/*` and `/admin/*` route; an instructor gets 403 on `/admin/*` and 404 on other courses; an admin gets 404 on repo, session and answer routes. |
 | Deployment | The deployed URL in `README.md` serves the app, and `/api/health` returns 200 from CI. |
-| Runtime Tracer (should-have) | For a pure function from a test repo, a correct prediction gives `match` and a wrong one gives `mismatch` with both values shown. A function that opens a file or socket is rejected before running. An infinite loop returns `timeout` within 3 s. The sandbox has no network access (tested). |
 
 ## Scope summary
 
 | Measure | Floor for your team size | Your count | Where to see them |
 |---|---|---|---|
 | Team size | — | 4 | — |
-| Screens in the main workflow | 6 | 6 (+1 should-have) | Screens table (1–6; 7 is the tracer) |
-| User roles | 3 (or 2 + a review or admin view) | 2 + review view | Roles section (student, instructor, flagged-score review view) |
-| Tables or collections | 7 | 13 must-have (+ `trace_runs`, `xapi_statements`) | Data model table |
-| Working API endpoints | 18 | 23 must-have (+ 2 tracer) | API table |
+| Screens in the main workflow | 6 | 7 | Screens table |
+| User roles | 3 (or 2 + a review or admin view) | 3 | Roles section (student, instructor, admin) |
+| Tables or collections | 7 | 16 must-have (+ `xapi_statements` should-have, `trace_runs` stretch) | Data model table |
+| Working API endpoints | 18 | 34 must-have (+ 2 stretch) | API table |
 
 ### Priorities
 
 | Priority | Features |
 |---|---|
-| Must have | Upload + secret scrub; Feature Graph; grounded question generation (≥ 10/repo, mixed types); text mock review with banded scoring, evidence and attempt-first explanations; readiness report with mastery-coloured graph; score flags + instructor review; anonymized instructor view; deployed at a public URL |
-| Should have | Review Path ordering with time budget; Runtime Tracer (return values only); follow-up chains beyond one level; xAPI logging |
+| Must have | Upload + secret scrub; Feature Graph; grounded question generation (≥ 10/repo, mixed types); text mock review with banded scoring, evidence and attempt-first explanations; readiness report with mastery-coloured graph; student, instructor and admin roles with courses and enrollment; anonymized instructor class view; disputed scores reviewed by instructors; admin console with audit log; deployed at a public URL |
+| Should have | Review Path ordering with time budget; follow-up chains beyond one level; xAPI logging |
+| Stretch | Runtime Tracer with its sandbox container (return values only); AI code reviewer that grades for instructors |
 | Nice to have | JS/TS repos; git URL ingestion; voice mode; spaced repetition; MCP adapter over the same API |
 | Cut | Separate code map; separate heat map; re-practice queue (merged into the Review Path); branch and call-path predictions in the tracer |
 
-### Owners
+### Stretch goals
 
-| Area | Owner |
+- **Runtime Tracer.** The student picks a pure function, enters arguments and predicts its
+  return value. The backend sends only that function and the JSON arguments to the sandbox
+  container (see Stack), and the screen shows predicted vs actual. Done when: a correct
+  prediction gives `match`, a wrong one gives `mismatch` with both values; a function that
+  opens a file or socket is rejected before running; an infinite loop returns `timeout` within
+  3 s; the sandbox has no network access (tested).
+- **AI code reviewer for instructors.** Instructors (and admins, for course setup) use Viva's
+  questions and scoring to help grade a real review. This makes Viva support a decision about
+  people, so before it ships it needs: the fairness test from the proposal run on its scores,
+  an instructor confirming every grade (the model only suggests), and the student seeing the
+  evidence behind it. Not designed further until the must-haves are done.
+
+### Workload
+
+Work is assigned after this spec and the mock-ups are approved. The work packages to split:
+
+| Package | Contents |
 |---|---|
-| Ingestion, secret scrub, `ast` graph, citation verifier, sandbox | Ben Zhang |
-| Model pipeline: questions, interviewer loop, scoring, eval sets | Arjun Kaneriya |
-| Frontend: all screens, graph rendering, mock-up updates | Saeed Almheiri |
-| Deployment (GCP), MySQL, CI, auth, xAPI | Vincent Zhou |
+| Ingestion | Zip upload, `detect-secrets` scrub, file storage, worker queue |
+| Feature Graph backend | `ast` parsing, entry-point detection (routes, `__main__`, CLI), call edges, features, citation verifier |
+| Model pipeline | Feature naming, question generation, interviewer agent loop, scoring checks |
+| Evaluation | Test-repo answer keys, `eval/` cases (≥ 15, ≥ 3 security), fairness test, `docs/evaluation.md` |
+| Student frontend | Screens 1–5, React Flow graph, citation chips |
+| Instructor and admin | Courses, enrollments, audit log, screens 6–7 and their endpoints |
+| Platform | Auth and role checks, MySQL schema and migrations, Docker Compose, CI, GCP deploy |
+| Docs and video | Threat model, README, member docs, demo video |
 
 ### Open questions for the team
 
-1. Is "2 roles + flagged-score review view" enough for the scope floor, or should we add an
-   admin role? (Ask our reviewer.)
-2. Who owns the sandbox if the tracer is started (Ben, or move it to Vincent with the infra)?
-3. Do we update mock-ups 03 and 05 (graph instead of code map, band counts instead of %) before
-   Dec 8?
-4. Who writes the graph answer key for each test repo?
+1. Who writes the graph answer key for each test repo?
+2. Who presents in each expo block?
 
 ### Test repos
 
