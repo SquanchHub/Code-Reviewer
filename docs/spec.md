@@ -38,7 +38,7 @@ so reviewers can trace them; the sections below are written to the new plan.
 
 | Part | Technology and version | Notes |
 |---|---|---|
-| Frontend | React 18 + TypeScript, Vite | Course stack. Graph rendering library: React Flow or Cytoscape.js (open question, see the end). |
+| Frontend | React 18 + TypeScript, Vite, React Flow (graph rendering) | Course stack. React Flow draws the Feature Graph; layout computed client-side. |
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic 2 | Course stack. All model calls go through it. Ingestion runs in a separate worker container that uses the same code. |
 | Database | MySQL 8 | Course stack, as in the proposal. |
 | Model provider and model | Gemini on Vertex AI, Flash tier (exact version pinned in `backend/config.py` and in `eval/results.json`) | Course default, paid with the education credit. |
@@ -208,15 +208,15 @@ backend checks this on every request (see Roles and access control).
 
 | Feature | Done when |
 |---|---|
-| Upload and secret scrub | Uploading the test fixture repo (with a planted `.env`, an AWS-style key and a token in a comment) gives status `ready`. The scrub report shows a redaction count for each planted secret. No planted secret appears in `repo_files.content` or in any logged model request. Zips over the limits are rejected with a clear message. |
-| Feature Graph | For each of the 3 synthetic fixture repos, every FastAPI/Flask route, `if __name__ == "__main__"` block and `argparse`/`click` command is found as an entry point. Every call edge in the fixture's hand-written answer key is present. Unresolved calls show as dashed edges. The graph API returns no model-written summary for a node the student hasn't attempted. |
-| Question generation | Each fixture repo gets ≥ 10 shown questions. 100% of shown questions have citations that resolve and name a real symbol. At least 3 question types appear. No question explains the code. |
+| Upload and secret scrub | Uploading the security fixture repo (a small synthetic repo with a planted `.env`, an AWS-style key and a token in a comment) gives status `ready`. The scrub report shows a redaction count for each planted secret. No planted secret appears in `repo_files.content` or in any logged model request. Zips over the limits are rejected with a clear message. |
+| Feature Graph | For each test repo (our own earlier course projects, see Test repos below), every FastAPI/Flask route, `if __name__ == "__main__"` block and `argparse`/`click` command is found as an entry point. Every call edge in that repo's hand-written answer key is present. Unresolved calls show as dashed edges. The graph API returns no model-written summary for a node the student hasn't attempted. |
+| Question generation | Each test repo gets ≥ 10 shown questions. 100% of shown questions have citations that resolve and name a real symbol. At least 3 question types appear. No question explains the code. |
 | Mock review | A student can complete a timed session of ≥ 5 questions including at least one follow-up. Each answer gets a band, a verbatim quote from the answer and a code citation, or "not scored". The explanation is returned only after the answer is submitted. A model outage mid-session shows the saved-progress message and the session resumes. |
 | Readiness report and Review Path | After a session, the report shows band counts per feature, the graph coloured by mastery and an ordered practice list (weakest first; call order when there is no data) that fits the chosen time budget. No single readiness percentage appears. |
 | Score flag and instructor review | A student flags a score. The instructor sees it without the student's name, changes the band, and the student's report updates. The instructor gets 404 for any repo or file endpoint. |
 | Access control | Automated tests show that a second student gets 404 on every repo-, session-, answer- and trace-scoped endpoint of the first student. |
 | Deployment | The deployed URL in `README.md` serves the app, and `/api/health` returns 200 from CI. |
-| Runtime Tracer (should-have) | For a pure fixture function, a correct prediction gives `match` and a wrong one gives `mismatch` with both values shown. A function that opens a file or socket is rejected before running. An infinite loop returns `timeout` within 3 s. The sandbox has no network access (tested). |
+| Runtime Tracer (should-have) | For a pure function from a test repo, a correct prediction gives `match` and a wrong one gives `mismatch` with both values shown. A function that opens a file or socket is rejected before running. An infinite loop returns `timeout` within 3 s. The sandbox has no network access (tested). |
 
 ## Scope summary
 
@@ -248,13 +248,21 @@ backend checks this on every request (see Roles and access control).
 
 ### Open questions for the team
 
-1. Graph library: React Flow or Cytoscape.js?
-2. Is "2 roles + flagged-score review view" enough for the scope floor, or should we add an
+1. Is "2 roles + flagged-score review view" enough for the scope floor, or should we add an
    admin role? (Ask our reviewer.)
-3. Who owns the sandbox if the tracer is started (Ben, or move it to Vincent with the infra)?
-4. Do we update mock-ups 03 and 05 (graph instead of code map, band counts instead of %) before
+2. Who owns the sandbox if the tracer is started (Ben, or move it to Vincent with the infra)?
+3. Do we update mock-ups 03 and 05 (graph instead of code map, band counts instead of %) before
    Dec 8?
-5. Which 3 synthetic fixture repos, and who writes their graph answer keys?
+4. Who writes the graph answer key for each test repo?
+
+### Test repos
+
+Our own earlier course projects (P1–P4), used with each author's consent, are the test repos
+for the graph, questions and eval. They are real student-sized code with FastAPI routes, which
+is what Viva will see. For each one we hand-write an answer key: its entry points and the call
+edges under each route. One small synthetic repo adds planted secrets and prompt-injection
+comments for the security cases. Before use, every test repo goes through the same secret
+scrub, and none of them contains real personal data.
 
 ## Changes since the first version
 
