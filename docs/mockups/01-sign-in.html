@@ -24,17 +24,42 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280}
 pre{background:#f6f7f9;border:1px solid #e3e5ea;border-radius:8px;padding:12px;font-size:12.5px;overflow:auto;margin:10px 0}
 .ok{background:#e9f7ec;border:1px solid #c4e6cc;color:#14532d;border-radius:8px;padding:10px 14px;font-size:13.5px;margin-bottom:16px}
 .drop{border:2px dashed #c3c8d4;border-radius:12px;padding:34px;text-align:center;color:#6b7280;margin-bottom:14px}
-.score{border-left:4px solid #16a34a;background:#f6fef8;border-radius:0 8px 8px 0;padding:12px 16px;margin-top:14px}
+.score{border-left:4px solid #f59e0b;background:#fffaf0;border-radius:0 8px 8px 0;padding:12px 16px;margin-top:14px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.strong{background:#e9f7ec;color:#14532d}.partial{background:#fff4e0;color:#8a5300}.weak{background:#fde8e8;color:#991b1b}.notyet{background:#eef0f3;color:#4b5563}
+.layout{display:grid;grid-template-columns:210px 1fr;gap:18px;align-items:start}
+.feat{display:block;padding:8px 10px;border-radius:8px;font-size:13.5px;color:#1a1d23;text-decoration:none;border:1px solid transparent;margin-bottom:4px}
+.feat.on{background:#eef0ff;border-color:#c7cbf5}.feat small{display:block;color:#6b7280;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+.tabs{display:flex;gap:6px;margin-bottom:14px}.tabs a{font-size:13.5px;padding:6px 12px;border-radius:8px;text-decoration:none;color:#555b66;border:1px solid #e3e5ea;background:#fff}.tabs a.on{background:#eef0ff;color:#4338ca;border-color:#c7cbf5;font-weight:600}
+.stack{display:flex;height:10px;border-radius:999px;overflow:hidden;background:#edeef2}.stack i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:#6b7280;margin-top:10px}
+.graph{width:100%;height:auto;background:#fafbfc;border:1px solid #eceef2;border-radius:10px}
+select{border:1.5px solid #d6d9e0;border-radius:8px;padding:7px 10px;font-size:14px;font-family:inherit;background:#fff}
+ol.path{padding-left:20px}ol.path li{margin:10px 0;font-size:14px}
+.note{font-size:13px;color:#6b7280;border-top:1px solid #eceef2;padding-top:10px;margin-top:14px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.strong{background:#e9f7ec;color:#14532d}.partial{background:#fff4e0;color:#8a5300}.weak{background:#fde8e8;color:#991b1b}.notyet{background:#eef0f3;color:#4b5563}
+.layout{display:grid;grid-template-columns:210px 1fr;gap:18px;align-items:start}
+.feat{display:block;padding:8px 10px;border-radius:8px;font-size:13.5px;color:#1a1d23;text-decoration:none;border:1px solid transparent;margin-bottom:4px}
+.feat.on{background:#eef0ff;border-color:#c7cbf5}.feat small{display:block;color:#6b7280;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+.tabs{display:flex;gap:6px;margin-bottom:14px}.tabs a{font-size:13.5px;padding:6px 12px;border-radius:8px;text-decoration:none;color:#555b66;border:1px solid #e3e5ea;background:#fff}.tabs a.on{background:#eef0ff;color:#4338ca;border-color:#c7cbf5;font-weight:600}
+.stack{display:flex;height:10px;border-radius:999px;overflow:hidden;background:#edeef2}.stack i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:#6b7280;margin-top:10px}
+.graph{width:100%;height:auto;background:#fafbfc;border:1px solid #eceef2;border-radius:10px}
+select{border:1.5px solid #d6d9e0;border-radius:8px;padding:7px 10px;font-size:14px;font-family:inherit;background:#fff}
+ol.path{padding-left:20px}ol.path li{margin:10px 0;font-size:14px}
+.note{font-size:13px;color:#6b7280;border-top:1px solid #eceef2;padding-top:10px;margin-top:14px}
 </style></head>
-<body><header><a class="logo" href="01-sign-in.html">Viva</a><nav><a href="01-sign-in.html" class="active">Sign in</a><a href="02-repos.html">My repos</a><a href="03-upload-codemap.html">Upload &amp; code map</a><a href="04-interview.html">Mock review</a><a href="05-readiness.html">Readiness</a><a href="06-instructor.html">Instructor</a></nav>
+<body><header><a class="logo" href="01-sign-in.html">Viva</a><nav><a href="01-sign-in.html" class="active">Sign in</a><a href="02-repos.html">My repos</a><a href="03-upload-codemap.html">Upload &amp; graph</a><a href="04-interview.html">Mock review</a><a href="05-readiness.html">Readiness</a><a href="06-instructor.html">Instructor</a><a href="07-admin.html">Admin</a></nav>
 <span class="badge">MOCK-UP &middot; fake data, no backend</span></header>
 <main>
 <div class="card" style="max-width:420px;margin:48px auto">
   <h1 style="color:#4338ca">Viva</h1>
   <p class="muted" style="margin-bottom:18px">Own the code you vibe-coded. Practice your oral code review before the real one.</p>
-  <label class="muted">NetID</label><input value="jzhang2789">
+  <label class="muted">Username</label><input value="student1">
   <label class="muted">Password</label><input type="password" value="**********">
-  <a class="btn" href="02-repos.html" style="width:100%;text-align:center">Sign in with NetID</a>
-  <p class="muted" style="margin-top:14px">Roles: student &middot; instructor. Students see only their own repositories.</p>
-</div></main></body></html>
+  <a class="btn" href="02-repos.html" style="width:100%;text-align:center">Sign in</a>
+  <p class="muted" style="margin-top:14px">Accounts are created by your course admin. Roles: student &middot; instructor &middot; admin. Each role opens its own home page: <a href="02-repos.html">student</a>, <a href="06-instructor.html">instructor</a>, <a href="07-admin.html">admin</a>.</p>
+</div>
+</main></body></html>
