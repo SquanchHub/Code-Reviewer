@@ -1,0 +1,11 @@
+# Minimal config for kaneriya/ai-schemas-mock; S-1 (scaffold) owns this file and supersedes it.
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
