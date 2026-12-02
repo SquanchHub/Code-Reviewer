@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+sqlalchemy>=2
+pydantic>=2
+pydantic-settings
+alembic
+pymysql
+python-multipart
+pyjwt
+bcrypt
+detect-secrets
+google-genai
+httpx
+pytest
