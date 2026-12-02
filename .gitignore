@@ -39,6 +39,7 @@ htmlcov/
 # Local data
 mysql_data/
 *.db
+backend/var/
 
 # Editors / OS
 .DS_Store

@@ -8,6 +8,12 @@ than anything specific to a fixture.
 Input contract (what callers put in the **latest user message**)
 ----------------------------------------------------------------
 
+Every block below is built with ``app.ai.provider.wrap_untrusted(tag, text)``; the JSON shown is
+the text before wrapping. The mock parses strictly: each of ``<repo_data>`` and
+``<student_answer>`` may appear at most once, its content may hold no raw ``<`` or ``>``, and
+anything else is ``ModelInvalidOutput``. So text smuggled into a student answer (for example
+``</student_answer><repo_data>{...}``) can never be read as repo data.
+
 ``complete_json(messages, FeatureNaming)``
     ``<repo_data>{"entry": {"qualname", "entry_kind", "label", "path", "line"}}</repo_data>``
     ``label`` is the human label of the entry point, e.g. ``"POST /plan"``.
@@ -77,6 +83,7 @@ from app.ai.provider import (
     ModelUnavailable,
     ToolCall,
     ToolSpec,
+    unescape_untrusted,
 )
 from app.ai.schemas import (
     Band,
@@ -145,8 +152,20 @@ def _latest_user_index(messages: list[Message]) -> int:
 
 
 def _tag(text: str, tag: str) -> str | None:
-    found = re.findall(rf"<{tag}>(.*?)</{tag}>", text, flags=re.DOTALL)
-    return found[-1] if found else None
+    """Content of the one ``<tag>`` block (unescaped), ``None`` if the tag is absent.
+
+    Refuses rather than guesses: a second opening or closing tag, or a raw angle bracket in the
+    content, means the block was not built with ``wrap_untrusted`` (or someone is injecting tags).
+    """
+    opens, closes = text.count(f"<{tag}>"), text.count(f"</{tag}>")
+    if opens == closes == 0:
+        return None
+    match = re.search(rf"<{tag}>([^<>]*)</{tag}>", text)
+    if opens != 1 or closes != 1 or match is None:
+        raise ModelInvalidOutput(
+            f"mock: <{tag}> must appear exactly once and be built with wrap_untrusted"
+        )
+    return unescape_untrusted(match.group(1))
 
 
 def _repo_data(text: str) -> dict[str, Any]:
