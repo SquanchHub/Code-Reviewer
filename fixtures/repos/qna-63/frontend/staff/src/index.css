@@ -1,0 +1,109 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Semantic color tokens. Components use only these (through the Tailwind
+ * colors in tailwind.config.ts), never raw palette utilities. Values are
+ * space-separated RGB channels so Tailwind's opacity modifiers work.
+ * index.html sets data-theme on <html> before first paint.
+ */
+:root {
+  color-scheme: light;
+
+  --canvas: 245 246 250;          /* page background */
+  --chrome: 255 255 255;          /* header / sidebar */
+  --surface: 255 255 255;         /* cards */
+  --surface-muted: 238 240 245;   /* hover, subtle fills */
+  --field: 255 255 255;           /* inputs, selects */
+
+  --fg: 21 26 45;                 /* primary text */
+  --fg-muted: 74 82 104;          /* secondary text */
+  --fg-subtle: 95 103 124;        /* tertiary text, placeholders */
+
+  --line: 225 228 236;            /* dividers, card borders */
+  --line-strong: 138 146 166;     /* control borders (3:1) */
+
+  --accent: 79 70 229;
+  --accent-hover: 67 56 202;
+  --accent-fg: 255 255 255;       /* text on accent */
+  --accent-text: 67 56 202;       /* links, active nav */
+  --accent-soft: 236 238 254;
+  --focus: 79 70 229;
+
+  --success: 5 150 105;
+  --success-text: 4 120 87;
+  --success-soft: 226 245 236;
+  --warning: 217 119 6;
+  --warning-text: 138 75 6;
+  --warning-soft: 252 241 220;
+  --danger: 220 38 38;
+  --danger-hover: 185 28 28;
+  --danger-fg: 255 255 255;
+  --danger-text: 185 28 28;
+  --danger-soft: 253 236 235;
+
+  --ai: 139 92 246;               /* AI answers */
+  --ai-text: 109 40 217;
+  --ai-soft: 241 235 255;
+
+  --shadow: 21 26 45;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --canvas: 11 16 32;
+  --chrome: 14 20 38;
+  --surface: 19 26 44;
+  --surface-muted: 28 36 57;
+  --field: 13 19 36;
+
+  --fg: 231 235 243;
+  --fg-muted: 170 179 197;
+  --fg-subtle: 143 153 173;
+
+  --line: 37 47 71;
+  --line-strong: 94 107 136;
+
+  --accent: 88 80 236;
+  --accent-hover: 79 70 229;
+  --accent-fg: 255 255 255;
+  --accent-text: 165 180 252;
+  --accent-soft: 37 42 92;
+  --focus: 129 140 248;
+
+  --success: 16 185 129;
+  --success-text: 110 231 183;
+  --success-soft: 15 58 48;
+  --warning: 245 158 11;
+  --warning-text: 252 211 77;
+  --warning-soft: 58 44 12;
+  --danger: 220 38 38;
+  --danger-hover: 185 28 28;
+  --danger-fg: 255 255 255;
+  --danger-text: 252 165 165;
+  --danger-soft: 61 21 25;
+
+  --ai: 124 92 219;
+  --ai-text: 196 181 253;
+  --ai-soft: 44 35 84;
+
+  --shadow: 0 0 0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: rgb(var(--canvas));
+  color: rgb(var(--fg));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keyboard focus for anything without its own ring (links, summaries, labels). */
+:focus-visible {
+  outline: 2px solid rgb(var(--focus));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
