@@ -1,4 +1,14 @@
-# Minimal set for kaneriya/ai-schemas-mock. Saeed's S-1 scaffold replaces this file with the
-# full backend dependency list when it lands; this branch rebases onto it.
-pydantic>=2.7,<3
-pytest>=8
+fastapi
+uvicorn[standard]
+sqlalchemy>=2
+pydantic>=2
+pydantic-settings
+alembic
+pymysql
+python-multipart
+pyjwt
+bcrypt
+detect-secrets
+google-genai
+httpx
+pytest
