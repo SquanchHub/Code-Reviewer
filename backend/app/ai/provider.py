@@ -7,19 +7,25 @@ deterministic mock; ``MODEL_PROVIDER=gemini`` selects Vertex AI Gemini (added in
 Whatever the provider, ``get_provider()`` wraps it in ``LoggingProvider``, which appends every
 request to the JSONL file at ``MODEL_LOG_PATH`` *before* the call is made. The secret-scrub
 acceptance test greps this file to prove no planted secret ever reached the model.
+
+Both settings come from ``app.config.get_settings()``, never from ``os.environ`` directly.
+
+Untrusted text (repo data, student answers) enters a prompt only through ``wrap_untrusted``,
+which escapes angle brackets so the text can never open or close a tag.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import tempfile
+import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.config import get_settings
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -46,7 +52,8 @@ class ModelInvalidOutput(ModelError):
 
 class Message(BaseModel):
     """One chat message. Repo text and student text inside ``content`` must already be
-    wrapped in ``<repo_data>`` / ``<student_answer>`` tags by the caller."""
+    wrapped by the caller with ``wrap_untrusted("repo_data", ...)`` /
+    ``wrap_untrusted("student_answer", ...)``, never by string formatting."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -113,17 +120,38 @@ class ModelProvider(Protocol):
         ...
 
 
+# --- untrusted text --------------------------------------------------------------------------
+
+_TAG_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def wrap_untrusted(tag: str, text: str) -> str:
+    """Wrap ``text`` in exactly one ``<tag>`` ... ``</tag>`` pair.
+
+    Every ``<`` and ``>`` inside the content becomes ``&lt;`` / ``&gt;``, so the wrapped text
+    contains no raw angle bracket and cannot open or close any tag. ``&`` is escaped first
+    (``&amp;``) so the escaping is reversible: ``unescape_untrusted`` recovers ``text`` exactly,
+    which the verbatim evidence-quote check needs.
+    """
+    if not _TAG_NAME.fullmatch(tag):
+        raise ValueError(f"wrap_untrusted: invalid tag name {tag!r}")
+    escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return f"<{tag}>{escaped}</{tag}>"
+
+
+def unescape_untrusted(content: str) -> str:
+    """Exact inverse of the escaping in ``wrap_untrusted`` (content only, without the tags)."""
+    return content.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
 # --- request log -----------------------------------------------------------------------------
 
 _LOG_LOCK = threading.Lock()
 
 
 def model_log_path() -> Path:
-    """``MODEL_LOG_PATH`` if set, else ``<tmp>/viva/model_requests.jsonl``."""
-    configured = os.environ.get("MODEL_LOG_PATH")
-    if configured:
-        return Path(configured)
-    return Path(tempfile.gettempdir()) / "viva" / "model_requests.jsonl"
+    """``MODEL_LOG_PATH`` from settings (default ``./var/model-log.jsonl``, see app/config.py)."""
+    return Path(get_settings().MODEL_LOG_PATH)
 
 
 def log_request(
@@ -178,7 +206,7 @@ class LoggingProvider:
 def get_provider() -> ModelProvider:
     """Return the provider named by ``MODEL_PROVIDER`` (default ``mock``), wrapped in the
     request logger."""
-    choice = os.environ.get("MODEL_PROVIDER", "mock").strip().lower()
+    choice = get_settings().MODEL_PROVIDER.strip().lower()
     if choice == "mock":
         from app.ai.mock import MockProvider
 
