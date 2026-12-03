@@ -1,6 +1,7 @@
 """B-4 scrub: detect-secrets per file plus file-name rules. Every fake secret here is built at
 test time from fragments and SHA-256 output, so no secret-shaped literal is committed (F10)."""
 
+import ast
 import hashlib
 import string
 
@@ -116,7 +117,9 @@ def test_clean_file_is_unchanged(scrubbed):
     ("path", "rule"),
     [(".env", "env file"), ("backend/.env.local", "env file"), (".env.example", "env file"),
      ("certs/server.pem", "pem file"), ("id_rsa", "ssh key file"),
-     ("keys/id_rsa.pub", "ssh key file"), ("tls/private.key", "key file")],
+     ("keys/id_rsa.pub", "ssh key file"), ("tls/private.key", "key file"),
+     (".ENV", "env file"), ("PROD.KEY", "key file"), ("certs/Server.PEM", "pem file"),
+     ("ID_RSA", "ssh key file")],
 )  # fmt: skip
 def test_filename_rules_redact_the_whole_file(path, rule):
     text = f"DB_PASS{'WORD'}={PASSWORD}\nAPI_TOKEN={fake('tok', ALNUM, 30)}\n"
@@ -134,3 +137,73 @@ def test_crlf_input_keeps_line_count():
     text = f'a = 1\r\npassword = "{PASSWORD}"\r\nb = 2\r\n'
     r = scrub_file("cfg.py", text)
     assert r.content == 'a = 1\npassword = "[REDACTED:Secret Keyword]"\nb = 2\n'
+
+
+# ---------------------------------------------------------------- review of !11 (regressions)
+
+
+def test_repeated_secret_is_redacted_on_every_line():
+    # detect-secrets reports a repeated secret once per file; every copy must still go.
+    text = f'A = "{AWS_ID}"\nB = "{AWS_ID}"\n# copy: {AWS_ID}\n'
+    r = scrub_file("cfg.py", text)
+    assert AWS_ID not in r.content
+    assert r.content.count("[REDACTED:AWS Access Key]") == 3
+    assert r.redaction_count == 3
+    assert [line for line, _ in r.findings] == [1, 2, 3]
+
+
+def test_every_private_key_block_is_redacted():
+    block = [PEM_BEGIN, *PEM_BODY, PEM_END]
+    r = scrub_file("keys.txt", "\n".join([*block, "between", *block, ""]))
+    assert not any(v in r.content for v in PEM_BODY)
+    assert "BEGIN" not in r.content and "between" in r.content
+    assert r.redaction_count == 2
+
+
+def test_short_password_repeated_only_where_it_is_a_value():
+    short = fake("short-pw", ALNUM, 7)
+    text = f'password = "{short}"\nbackup = "{short}"\n# {short} in prose stays\n'
+    r = scrub_file("cfg.py", text)
+    lines = split_lines(r.content)
+    assert lines[0] == 'password = "[REDACTED:Secret Keyword]"'
+    assert lines[1] == 'backup = "[REDACTED:Secret Keyword]"'
+    assert lines[2] == f"# {short} in prose stays"
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [("package-lock.json", f'{{"resolved": "{AWS_ID}"}}'),  # lock file
+     ("static/logo.svg", f'<svg data-k="{AWS_ID}"/>'),  # "non-text" extension
+     ("api/swagger.yaml", f"key: {AWS_ID}"),  # swagger file
+     ("app/cfg.py", f'K = "{AWS_ID}"  # pragma: allowlist secret')],  # uploader opt-out
+)  # fmt: skip
+def test_filters_that_skip_files_or_lines_are_off(path, line):
+    r = scrub_file(path, line + "\n")
+    assert AWS_ID not in r.content and r.redaction_count == 1
+
+
+PARSE_CASES = {
+    "short password": f'def f():\n    password = "{fake("p", ALNUM, 7)}"\n    return password\n',
+    "lone key header": f'HEADER = "{PEM_BEGIN}"\n\ndef ok():\n    return 1\n',
+    "key in triple quotes": KEY_PY,
+    "key as concatenated literals": "KEY = (\n" + "".join(
+        f'    "{part}\\n"\n' for part in [PEM_BEGIN, *PEM_BODY, PEM_END]) + ")\nx = 1\n",
+    "settings": SETTINGS_PY,
+    "token in comment": CLIENT_PY,
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", list(PARSE_CASES))
+def test_scrubbed_python_still_parses(name):
+    source = PARSE_CASES[name]
+    ast.parse(source)
+    r = scrub_file("m.py", source)
+    ast.parse(r.content)  # a SyntaxError here would break the Feature Graph for this file
+    assert r.redaction_count >= 1
+    assert not any(v in r.content for v in PLANTED)
+    assert len(split_lines(r.content)) == len(split_lines(source))
+
+
+def test_lone_key_header_does_not_swallow_following_code():
+    r = scrub_file("m.py", PARSE_CASES["lone key header"])
+    assert split_lines(r.content)[2:] == ["def ok():", "    return 1"]

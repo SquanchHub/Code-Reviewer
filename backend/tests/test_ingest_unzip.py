@@ -138,3 +138,61 @@ def test_reads_from_a_path(tmp_path):
     p = tmp_path / "upload.zip"
     p.write_bytes(make_zip({"a.py": b"x = 1\n"}).getvalue())
     assert [f.path for f in read_zip(p)] == ["a.py"]
+
+
+# ---------------------------------------------------------------- review of !11 (regressions)
+
+
+def _patched(data: bytes, offset: int, value: int) -> io.BytesIO:
+    raw = bytearray(data)
+    raw[offset] = value
+    return io.BytesIO(bytes(raw))
+
+
+def _data_offset(raw: bytes) -> int:
+    """Where the first entry's compressed data starts (after its local header)."""
+    name_len, extra_len = int.from_bytes(raw[26:28], "little"), int.from_bytes(raw[28:30], "little")
+    return 30 + name_len + extra_len
+
+
+def _flip_data_byte(raw: bytes) -> io.BytesIO:
+    at = _data_offset(raw) + 2
+    return _patched(raw, at, raw[at] ^ 0xFF)
+
+
+CORRUPTIONS = {
+    "damaged data": _flip_data_byte,
+    "unknown compression method": lambda raw: _patched(raw, raw.find(b"PK\x01\x02") + 10, 99),
+    "bad local header": lambda raw: _patched(raw, 0, ord("X")),
+    "truncated": lambda raw: io.BytesIO(raw[:-30]),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", list(CORRUPTIONS))
+def test_corrupt_zip_is_a_clean_rejection(name):
+    raw = make_zip({"a.py": b"print(1)\n" * 50}).getvalue()
+    with pytest.raises(UnzipError) as e:
+        read_zip(CORRUPTIONS[name](raw))
+    assert code(e) == "bad_zip"
+
+
+def test_nul_in_a_stored_name_is_rejected():
+    # zipfile cuts `filename` at the NUL, so `a.py<NUL>secret.env` would read as `a.py`.
+    raw = make_zip({"a.pyXsecret.env": b"x"}).getvalue().replace(b"a.pyX", b"a.py\0")
+    with pytest.raises(UnzipError) as e:
+        read_zip(io.BytesIO(raw))
+    assert code(e) == "unsafe_path"
+
+
+def test_entry_cap_counts_folders_and_skipped_entries():
+    # 2 files, plus 3 folders and 2 macOS metadata entries: 7 entries in the central directory.
+    z = make_zip({"a/": b"", "b/": b"", "c/": b"", "__MACOSX/a": b"", "__MACOSX/b": b"",
+                  "a/x.py": b"", "b/y.py": b""})  # fmt: skip
+    assert len(read_zip(z, Limits(max_files=2, max_entries=7))) == 2
+    with pytest.raises(UnzipError) as e:
+        read_zip(z, Limits(max_files=2, max_entries=6))
+    assert code(e) == "too_many_entries"
+
+
+def test_default_limits_match_spec_and_f16():
+    assert (Limits().max_files, Limits().max_entries) == (2000, 10_000)

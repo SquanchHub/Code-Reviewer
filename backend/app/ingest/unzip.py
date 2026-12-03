@@ -5,11 +5,13 @@ can't escape anywhere. It rejects the whole upload (raises `UnzipError`, which t
 stores as `repos.error.fatal`) when:
 
 * the zip itself is over 20 MB, or isn't a zip;
-* it holds more than 2,000 files;
+* it holds more than 2,000 files (spec), or more than 10,000 entries of any kind, directories and
+  skipped entries included, counted from the central directory before any entry is read (F16);
 * the files add up to more than 100 MB uncompressed (counted while reading, so a zip whose
   headers lie about sizes is still stopped);
 * any entry is a symlink, an absolute path, a drive path, contains `..`, a NUL, or is
-  encrypted, or two entries have the same path.
+  encrypted, or two entries have the same path;
+* the archive is corrupt (bad CRC, bad local header, unsupported compression method, ...).
 
 Skipped without counting: directories, `__MACOSX/` and `.DS_Store` (macOS metadata), and
 anything under `.git/`. If every file sits under one top-level folder (as GitHub's "Download
@@ -21,6 +23,7 @@ from __future__ import annotations
 import os
 import stat
 import zipfile
+import zlib
 from dataclasses import dataclass
 from typing import BinaryIO
 
@@ -32,6 +35,7 @@ CHUNK = 64 * 1024
 class Limits:
     max_zip_bytes: int = 20 * MB
     max_files: int = 2000
+    max_entries: int = 10_000
     max_total_bytes: int = 100 * MB
 
 
@@ -73,10 +77,21 @@ def _size(source: str | os.PathLike | BinaryIO) -> int:
     return size
 
 
+# What zipfile raises on a corrupt archive or entry; all mean "not a valid zip" to the user.
+# UnzipError is itself a ValueError, so it is re-raised before this tuple is tried.
+CORRUPT = (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, zlib.error, EOFError,
+           RuntimeError, OSError, ValueError)  # fmt: skip
+
+
+def _bad_zip() -> UnzipError:
+    return UnzipError("bad_zip", "The upload is not a valid zip file, or it is damaged.")
+
+
 def _check_name(info: zipfile.ZipInfo) -> str:
     name = info.filename
     parts = name.replace("\\", "/").split("/")
-    if "\0" in name:
+    # zipfile cuts `filename` at the first NUL; `orig_filename` keeps the name as stored.
+    if "\0" in info.orig_filename:
         raise UnzipError("unsafe_path", "The zip contains a file name with a NUL character.")
     if name.startswith(("/", "\\")) or (len(name) > 1 and name[1] == ":"):
         raise UnzipError("unsafe_path", f"The zip contains an absolute path: {name[:200]}")
@@ -103,13 +118,20 @@ def read_zip(source: str | os.PathLike | BinaryIO, limits: Limits = Limits()) ->
         )
     try:
         zf = zipfile.ZipFile(source)
-    except (zipfile.BadZipFile, OSError) as exc:
-        raise UnzipError("bad_zip", "The upload is not a valid zip file.") from exc
+    except CORRUPT as exc:
+        raise _bad_zip() from exc
 
     with zf:
+        entries = zf.infolist()
+        if len(entries) > limits.max_entries:  # directories and skipped entries count here too
+            raise UnzipError(
+                "too_many_entries",
+                f"The zip has more than {limits.max_entries:,} entries (files and folders). "
+                "Leave out folders such as node_modules, .venv or build output and try again.",
+            )
         wanted: list[tuple[str, zipfile.ZipInfo]] = []
         seen: set[str] = set()
-        for info in zf.infolist():
+        for info in entries:
             path = _check_name(info)  # checked even for skipped and directory entries
             if info.is_dir() or not path or _skipped(path):
                 continue
@@ -128,16 +150,21 @@ def read_zip(source: str | os.PathLike | BinaryIO, limits: Limits = Limits()) ->
         files: list[ZipFileEntry] = []
         for path, info in wanted:
             chunks = []
-            with zf.open(info) as fh:
-                while chunk := fh.read(CHUNK):
-                    total += len(chunk)
-                    if total > limits.max_total_bytes:
-                        raise UnzipError(
-                            "too_large_uncompressed",
-                            f"The files add up to more than "
-                            f"{limits.max_total_bytes / MB:.0f} MB uncompressed.",
-                        )
-                    chunks.append(chunk)
+            try:
+                with zf.open(info) as fh:
+                    while chunk := fh.read(CHUNK):
+                        total += len(chunk)
+                        if total > limits.max_total_bytes:
+                            raise UnzipError(
+                                "too_large_uncompressed",
+                                f"The files add up to more than "
+                                f"{limits.max_total_bytes / MB:.0f} MB uncompressed.",
+                            )
+                        chunks.append(chunk)
+            except UnzipError:
+                raise
+            except CORRUPT as exc:
+                raise _bad_zip() from exc
             files.append(ZipFileEntry(path, b"".join(chunks)))
 
     return sorted(_strip_common_root(files), key=lambda f: f.path)
