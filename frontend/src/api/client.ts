@@ -22,6 +22,22 @@ export class ApiError extends Error implements ApiErrorBody {
 
 const API_BASE = "/api";
 
+// Called on any 401 outside /auth/* (a wrong password on /auth/login is not a lost session).
+// AuthProvider registers this to drop the user, which sends the router to /login.
+let onUnauthorized: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
+// Bumped by AuthProvider at the start of every GET /me check. A 401 from a request sent before
+// that (e.g. the first /me, still in flight when sign-in completes) must not sign the new session out.
+let authEpoch = 0;
+
+export function beginAuthEpoch(): void {
+  authEpoch++;
+}
+
 type JsonBody = Record<string, unknown> | unknown[];
 
 export interface RequestOptions extends Omit<RequestInit, "body"> {
@@ -39,6 +55,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     (init.headers as Headers).set("Content-Type", "application/json");
   }
 
+  const epoch = authEpoch;
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, init);
@@ -47,6 +64,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/") && epoch === authEpoch) onUnauthorized?.();
     throw new ApiError(response.status, await readErrorBody(response));
   }
   if (response.status === 204) {
