@@ -43,10 +43,14 @@ export function AppShell({ user, children }: { user?: Me; children: ReactNode })
 }
 
 function SiteNav({ role }: { role: Role }) {
-  // Session and report screens are per repo, so they appear only while one is open.
+  // Graph, session and report screens are per repo, so they appear only while one is open.
+  const onRepo = useMatch("/repos/:repoId");
+  const onPractice = useMatch("/repos/:repoId/practice");
   const onSession = useMatch("/sessions/:sessionId");
   const onReport = useMatch("/repos/:repoId/report");
   const items = [...NAV[role]];
+  if (role === "student" && onRepo) items.push({ to: onRepo.pathname, label: "Feature graph" });
+  if (role === "student" && onPractice) items.push({ to: onPractice.pathname, label: "Mock review" });
   if (role === "student" && onSession) items.push({ to: onSession.pathname, label: "Mock review" });
   if (role === "student" && onReport) items.push({ to: onReport.pathname, label: "Readiness" });
 
