@@ -5,13 +5,18 @@ parse errors out. `build_graph(db, repo_id)` runs it on the repo's stored (scrub
 `repo_files` and replaces that repo's `symbols`, `call_edges`, `features` and
 `feature_symbols` rows. It flushes but does not commit; the worker owns the transaction and
 then calls `app.ai.pipeline.run_model_stages`.
+
+Questions cascade from features and symbols, and answers and mastery from those, so a rebuild
+would silently delete a student's review history. `build_graph` therefore refuses
+(`GraphLockedError`, code `graph_locked`) once the repo has any review session, before it
+deletes anything (review of !8).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
 from app import models as m
@@ -23,6 +28,12 @@ from app.graph.parse import ParsedRepo, parse_repo
 ENTRY_KIND = {"route": m.EntryKind.route, "main": m.EntryKind.main, "cli": m.EntryKind.cli}
 SYMBOL_KIND = {"function": m.SymbolKind.function, "method": m.SymbolKind.method,
                "class": m.SymbolKind.klass}  # fmt: skip
+
+
+class GraphLockedError(RuntimeError):
+    """The repo already has review sessions; its graph (and so its questions) must not change."""
+
+    code = "graph_locked"
 
 
 @dataclass
@@ -45,6 +56,10 @@ def extract_graph(files: dict[str, str]) -> Graph:
 
 
 def build_graph(db: Session, repo_id: int) -> Graph:
+    if db.scalar(select(exists().where(m.ReviewSession.repo_id == repo_id))):
+        raise GraphLockedError(
+            f"Repo {repo_id} has review sessions; rebuilding its graph would delete answers."
+        )
     rows = db.execute(
         select(m.RepoFile.id, m.RepoFile.path, m.RepoFile.content).where(
             m.RepoFile.repo_id == repo_id, m.RepoFile.path.like("%.py")

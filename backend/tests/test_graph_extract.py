@@ -2,10 +2,11 @@
 
 import textwrap
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import func, select
 
 from app import models as m
-from app.graph.build import build_graph, extract_graph
+from app.graph.build import GraphLockedError, build_graph, extract_graph
 from app.graph.citations import split_lines
 
 
@@ -388,3 +389,30 @@ def test_build_graph_writes_rows_and_replaces_them_on_rerun(db):
     assert len(edges) == len(extract_graph(CLI).edges)
     ghost = [e for e in edges if not e.resolved]
     assert ghost and all(e.callee_id is None and e.callee_text for e in ghost)
+
+
+def test_build_graph_refuses_once_the_repo_has_review_sessions(db):
+    # Rebuilding would cascade-delete questions, then answers and mastery (review of !8).
+    user = m.User(username="s1", password_hash="x", role=m.Role.student, display_name="S")
+    course = m.Course(code="CS639", term="fa26", name="AI")
+    db.add_all([user, course])
+    db.flush()
+    r = m.Repo(owner_id=user.id, course_id=course.id, name="cli")
+    db.add(r)
+    db.flush()
+    for path, text in CLI.items():
+        db.add(m.RepoFile(repo_id=r.id, path=path, sha256="0" * 64,
+                          line_count=len(split_lines(text)), content=text))  # fmt: skip
+    db.commit()
+    build_graph(db, r.id)
+    db.add(m.ReviewSession(repo_id=r.id, user_id=user.id, time_budget_min=20))
+    db.commit()
+    before = {model: db.scalar(select(func.count()).select_from(model))
+              for model in (m.Symbol, m.CallEdge, m.Feature, m.FeatureSymbol)}  # fmt: skip
+
+    with pytest.raises(GraphLockedError) as e:
+        build_graph(db, r.id)
+    assert e.value.code == "graph_locked"
+    db.rollback()
+    after = {model: db.scalar(select(func.count()).select_from(model)) for model in before}
+    assert after == before and before[m.Symbol] > 0
