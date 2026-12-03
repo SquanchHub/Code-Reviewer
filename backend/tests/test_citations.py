@@ -1,8 +1,12 @@
 """B-2: get_lines / verify_citation edge cases (workplan §4.2)."""
 
+import hashlib
+
 import pytest
+from sqlalchemy import event
 
 from app import models as m
+from app.graph import citations
 from app.graph.citations import CitationError, get_lines, split_lines, verify_citation
 
 ROUTES = '''\
@@ -39,6 +43,22 @@ if __name__ == "__main__":
 # 17-19 triple-quoted string spanning lines (build, summarize)   23 __main__ guard   24 call
 
 
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    citations.clear_cache()  # file ids restart at 1 in every test database
+    yield
+    citations.clear_cache()
+
+
+def add_file(db, repo_id: int, path: str, content: str) -> m.RepoFile:
+    digest = hashlib.sha256(content.encode()).hexdigest()
+    row = m.RepoFile(repo_id=repo_id, path=path, line_count=len(split_lines(content)),
+                     sha256=digest, content=content)  # fmt: skip
+    db.add(row)
+    db.flush()
+    return row
+
+
 @pytest.fixture
 def repo(db):
     user = m.User(username="s1", password_hash="x", role=m.Role.student, display_name="S")
@@ -51,8 +71,7 @@ def repo(db):
     db.flush()
 
     def add(r, path, content):
-        db.add(m.RepoFile(repo_id=r.id, path=path, sha256="0" * 64,
-                          line_count=len(split_lines(content)), content=content))  # fmt: skip
+        add_file(db, r.id, path, content)
 
     add(repo, "api/routes.py", ROUTES)
     add(repo, "web/app.js", "// call renderPlan later\nconst s = 'renderPlan';\nrenderPlans();\n")
@@ -203,6 +222,72 @@ def test_verify_non_python_file_ignores_comments_and_strings(db, repo):
     assert verify_citation(db, repo.id, "web/app.js", 3, 3, "renderPlans")
 
 
-def test_verify_untokenizable_python_falls_back(db, repo):
-    assert verify_citation(db, repo.id, "broken.py", 2, 2, "helper")
+def test_verify_untokenizable_python_verifies_nothing(db, repo):
+    # Graph symbols only come from Python that parses; a guess here could pass a name that sits
+    # in a docstring or comment (review of !9).
+    assert not verify_citation(db, repo.id, "broken.py", 2, 2, "helper")
     assert not verify_citation(db, repo.id, "broken.py", 3, 3, "helper2")
+    assert get_lines(db, repo.id, "broken.py", 2, 2) == ["    helper()"]
+
+
+JS = """function render() {
+  /* renderPlan is only
+     mentioned in this block comment */
+  const html = `
+    renderPlan in a template literal
+  `;
+  this.#count += 1;
+  return renderPlans(html);  // renderPlan in a line comment
+}
+"""
+
+
+@pytest.mark.parametrize(("start", "end"), [(2, 3), (4, 6), (9, 9)])
+def test_fallback_ignores_block_comments_template_literals_and_line_comments(db, repo, start, end):
+    add_file(db, repo.id, "web/render.js", JS)
+    assert not verify_citation(db, repo.id, "web/render.js", start, end, "renderPlan")
+
+
+def test_fallback_uses_the_files_comment_syntax(db, repo):
+    add_file(db, repo.id, "web/render.js", JS)
+    # `#` is not a comment in JS, so a private field still counts.
+    assert verify_citation(db, repo.id, "web/render.js", 7, 7, "count")
+    assert verify_citation(db, repo.id, "web/render.js", 8, 8, "renderPlans")
+    add_file(db, repo.id, "deploy.sh", "run_tests  # then deploy_all\ndeploy_all // here\n")
+    assert not verify_citation(db, repo.id, "deploy.sh", 1, 1, "deploy_all")
+    assert verify_citation(db, repo.id, "deploy.sh", 2, 2, "deploy_all")  # `//` is not a comment
+
+
+def test_repeat_checks_send_no_file_content(db, repo):
+    statements = []
+    engine = db.get_bind()
+
+    def record(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert verify_citation(db, repo.id, "api/routes.py", 5, 5, "create_plan")
+        first = [s for s in statements if "content" in s]
+        statements.clear()
+        assert verify_citation(db, repo.id, "api/routes.py", 13, 14, "replan")
+        assert not verify_citation(db, repo.id, "api/routes.py", 6, 6, "delete_plan")
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert len(first) == 1  # the miss loads the text once
+    assert statements and not any("content" in s for s in statements)
+
+
+def test_cache_is_keyed_on_the_content_hash_and_holds_no_source_text(db, repo):
+    f = add_file(db, repo.id, "svc.py", "def old_name():\n    pass\n")
+    db.commit()
+    assert verify_citation(db, repo.id, "svc.py", 1, 1, "old_name")
+    new = "def new_name():\n    pass\n"
+    f.content, f.sha256 = new, hashlib.sha256(new.encode()).hexdigest()
+    db.commit()
+    assert verify_citation(db, repo.id, "svc.py", 1, 1, "new_name")
+    assert not verify_citation(db, repo.id, "svc.py", 1, 1, "old_name")
+    for index in citations._index_cache.values():
+        values = [index.line_count, index.is_python, index.main_lines,
+                  *(index.names or {}).values()]  # fmt: skip
+        assert not any(isinstance(v, str) for v in values)
