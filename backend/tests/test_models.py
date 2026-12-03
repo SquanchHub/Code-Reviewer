@@ -1,4 +1,7 @@
-"""B-1: cascades, F5/F12 defaults and portable enum CHECKs, on SQLite with foreign keys on."""
+"""B-1: cascades, F5/F12 defaults and portable enum CHECKs, on SQLite with foreign keys on.
+
+Every test runs twice: on a schema from `create_all` and on one from `alembic upgrade head`.
+"""
 
 import pytest
 from sqlalchemy import func, select
@@ -6,6 +9,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models as m
+
+
+@pytest.fixture
+def db(schema_db: Session) -> Session:
+    return schema_db
 
 
 def count(db: Session, model) -> int:
@@ -77,8 +85,15 @@ def make_world(db: Session) -> dict:
         m.AuditLog(actor_id=None, action="model_error", target_type="repo",
                    target_id=repo.id, detail_json={"stage": "naming"}),
     ])  # fmt: skip
+    db.flush()
+    # A focused session paused on a follow-up to `answer`.
+    session.feature_id = feature.id
+    session.current_question_id = q.id
+    session.current_parent_answer_id = answer.id
     db.commit()
-    return {"admin": admin, "prof": prof, "student": student, "course": course, "repo": repo}
+    return {"admin": admin, "prof": prof, "student": student, "course": course, "repo": repo,
+            "feature": feature, "question": q, "session": session, "answer": answer,
+            "follow_up": follow_up}  # fmt: skip
 
 
 REPO_DERIVED = [m.RepoFile, m.AssignmentSpec, m.Symbol, m.CallEdge, m.Feature, m.FeatureSymbol,
@@ -178,3 +193,56 @@ def test_enum_check_constraint_rejects_unknown_values(db):
     db.connection().exec_driver_sql("UPDATE answers SET band = 'strong' WHERE id = 1")
     with pytest.raises(IntegrityError):
         db.connection().exec_driver_sql("UPDATE answers SET band = 'excellent' WHERE id = 1")
+
+
+def test_deleting_a_parent_answer_keeps_its_follow_up(db):
+    # SET NULL, not CASCADE: answers already go with their session, and a chain of follow-ups
+    # must not hit MySQL's cascade depth limit.
+    w = make_world(db)
+    db.delete(db.get(m.Answer, w["answer"].id))
+    db.commit()
+    db.expire_all()
+    follow_up = db.get(m.Answer, w["follow_up"].id)
+    assert follow_up is not None and follow_up.parent_answer_id is None
+    assert db.get(m.ReviewSession, w["session"].id).current_parent_answer_id is None
+
+
+def test_deleting_a_session_deletes_every_answer_in_it(db):
+    w = make_world(db)
+    db.delete(db.get(m.ReviewSession, w["session"].id))
+    db.commit()
+    db.expire_all()
+    assert count(db, m.Answer) == 0
+    assert count(db, m.ScoreFlag) == 0
+    assert count(db, m.Question) == 1
+
+
+def test_session_focus_and_resume_pointers(db):
+    w = make_world(db)
+    session = db.get(m.ReviewSession, w["session"].id)
+    assert (session.feature_id, session.current_question_id, session.current_parent_answer_id) == (
+        w["feature"].id, w["question"].id, w["answer"].id)  # fmt: skip
+    # A new session defaults to a whole-repo review with nothing on screen.
+    fresh = m.ReviewSession(repo_id=w["repo"].id, user_id=w["student"].id, time_budget_min=45)
+    db.add(fresh)
+    db.commit()
+    db.expire_all()
+    fresh = db.get(m.ReviewSession, fresh.id)
+    assert fresh.feature_id is None and fresh.current_question_id is None
+    assert fresh.current_parent_answer_id is None
+
+
+def test_session_pointers_are_cleared_not_cascaded(db):
+    w = make_world(db)
+    # Regenerating questions for a repo deletes them; the session survives without a pointer.
+    db.delete(db.get(m.Question, w["question"].id))
+    db.commit()
+    db.expire_all()
+    session = db.get(m.ReviewSession, w["session"].id)
+    assert session is not None and session.current_question_id is None
+    assert session.current_parent_answer_id is None  # its answers went with the question
+
+    db.delete(db.get(m.Feature, w["feature"].id))
+    db.commit()
+    db.expire_all()
+    assert db.get(m.ReviewSession, w["session"].id).feature_id is None

@@ -2,7 +2,9 @@
 
 Generated with `alembic revision --autogenerate` against app.models, then tidied by hand:
 portable server defaults (CURRENT_TIMESTAMP), plain create_index, and a downgrade that drops tables
-in reverse dependency order. tests/test_migrations.py checks this file matches the models.
+in reverse dependency order. review_sessions.current_parent_answer_id closes a cycle with answers,
+so its foreign key is added after both tables exist (batch mode, which SQLite needs) and dropped
+first on downgrade. tests/test_migrations.py checks this file matches the models.
 
 Revision ID: 0001
 Revises:
@@ -20,6 +22,11 @@ revision: str = "0001"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+# Case- and accent-sensitive on MySQL (default utf8mb4 collation is neither); plain on SQLite.
+BINARY_512 = sa.String(length=512).with_variant(
+    mysql.VARCHAR(length=512, collation="utf8mb4_bin"), "mysql"
+)
 
 
 def upgrade() -> None:
@@ -179,7 +186,7 @@ def upgrade() -> None:
         "repo_files",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("repo_id", sa.Integer(), nullable=False),
-        sa.Column("path", sa.String(length=512), nullable=False),
+        sa.Column("path", BINARY_512, nullable=False),
         sa.Column("sha256", sa.String(length=64), nullable=False),
         sa.Column("line_count", sa.Integer(), nullable=False),
         sa.Column("content", sa.Text().with_variant(mysql.LONGTEXT(), "mysql"), nullable=False),
@@ -213,6 +220,9 @@ def upgrade() -> None:
             server_default="active",
             nullable=False,
         ),
+        sa.Column("feature_id", sa.Integer(), nullable=True),
+        sa.Column("current_question_id", sa.Integer(), nullable=True),
+        sa.Column("current_parent_answer_id", sa.Integer(), nullable=True),
         sa.ForeignKeyConstraint(
             ["repo_id"],
             ["repos.id"],
@@ -229,13 +239,22 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_review_sessions_repo_id"), "review_sessions", ["repo_id"])
     op.create_index(op.f("ix_review_sessions_user_id"), "review_sessions", ["user_id"])
+    op.create_index(op.f("ix_review_sessions_feature_id"), "review_sessions", ["feature_id"])
+    op.create_index(
+        op.f("ix_review_sessions_current_question_id"), "review_sessions", ["current_question_id"]
+    )
+    op.create_index(
+        op.f("ix_review_sessions_current_parent_answer_id"),
+        "review_sessions",
+        ["current_parent_answer_id"],
+    )
 
     op.create_table(
         "symbols",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("repo_id", sa.Integer(), nullable=False),
         sa.Column("file_id", sa.Integer(), nullable=False),
-        sa.Column("qualname", sa.String(length=512), nullable=False),
+        sa.Column("qualname", BINARY_512, nullable=False),
         sa.Column(
             "kind",
             sa.Enum(
@@ -470,7 +489,7 @@ def upgrade() -> None:
             ["parent_answer_id"],
             ["answers.id"],
             name=op.f("fk_answers_parent_answer_id_answers"),
-            ondelete="CASCADE",
+            ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(
             ["question_id"],
@@ -489,6 +508,30 @@ def upgrade() -> None:
     op.create_index(op.f("ix_answers_parent_answer_id"), "answers", ["parent_answer_id"])
     op.create_index(op.f("ix_answers_question_id"), "answers", ["question_id"])
     op.create_index(op.f("ix_answers_session_id"), "answers", ["session_id"])
+
+    # review_sessions was created before features, questions and answers exist.
+    with op.batch_alter_table("review_sessions") as batch:
+        batch.create_foreign_key(
+            op.f("fk_review_sessions_feature_id_features"),
+            "features",
+            ["feature_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+        batch.create_foreign_key(
+            op.f("fk_review_sessions_current_question_id_questions"),
+            "questions",
+            ["current_question_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+        batch.create_foreign_key(
+            op.f("fk_review_sessions_current_parent_answer_id_answers"),
+            "answers",
+            ["current_parent_answer_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
 
     op.create_table(
         "score_flags",
@@ -544,6 +587,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    with op.batch_alter_table("review_sessions") as batch:
+        batch.drop_constraint(
+            op.f("fk_review_sessions_current_parent_answer_id_answers"), type_="foreignkey"
+        )
+        batch.drop_constraint(
+            op.f("fk_review_sessions_current_question_id_questions"), type_="foreignkey"
+        )
+        batch.drop_constraint(op.f("fk_review_sessions_feature_id_features"), type_="foreignkey")
     op.drop_table("score_flags")
     op.drop_table("answers")
     op.drop_table("questions")

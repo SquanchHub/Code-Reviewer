@@ -11,6 +11,12 @@ Deletes cascade in the database (`ON DELETE CASCADE`), not the ORM:
   user -> repos (and everything above), enrollments, review_sessions, mastery
 Rows that only *mention* a user (audit_log.actor_id, courses.created_by,
 score_flags.reviewer_id) are set to NULL instead, so the audit trail survives.
+Pointers that are not ownership are also SET NULL: answers.parent_answer_id (answers already
+cascade through their session, and a CASCADE chain of follow-ups could pass MySQL's 15-level
+cascade limit) and the review_sessions focus/resume pointers.
+
+MySQL's default collation is case- and accent-insensitive, so file paths and symbol names use
+utf8mb4_bin there (`a.py` and `A.py` are different files).
 """
 
 import enum
@@ -38,6 +44,12 @@ from app.db import Base
 
 # TEXT is 64 KB on MySQL; source files and specs can be larger.
 LongText = Text().with_variant(mysql.LONGTEXT(), "mysql")
+
+
+def BinaryString(length: int) -> String:
+    """VARCHAR compared byte for byte on MySQL (case- and accent-sensitive); plain on SQLite."""
+    return String(length).with_variant(mysql.VARCHAR(length, collation="utf8mb4_bin"), "mysql")
+
 
 CASCADE = "CASCADE"
 SET_NULL = "SET NULL"
@@ -214,7 +226,7 @@ class RepoFile(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     repo_id: Mapped[int] = mapped_column(fk("repos.id", CASCADE), nullable=False)
-    path: Mapped[str] = mapped_column(String(512), nullable=False)
+    path: Mapped[str] = mapped_column(BinaryString(512), nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     line_count: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(LongText, nullable=False)  # scrubbed text
@@ -241,7 +253,7 @@ class Symbol(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     repo_id: Mapped[int] = mapped_column(fk("repos.id", CASCADE), nullable=False)
     file_id: Mapped[int] = mapped_column(fk("repo_files.id", CASCADE), nullable=False, index=True)
-    qualname: Mapped[str] = mapped_column(String(512), nullable=False)
+    qualname: Mapped[str] = mapped_column(BinaryString(512), nullable=False)
     kind: Mapped[SymbolKind] = mapped_column(enum_col(SymbolKind, "symbol_kind"), nullable=False)
     start_line: Mapped[int] = mapped_column(Integer, nullable=False)
     end_line: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -329,6 +341,19 @@ class ReviewSession(Base):
         nullable=False,
         server_default=SessionStatus.active.value,
     )
+    # Focused review (POST /repos/{id}/sessions with a feature); NULL = whole repo.
+    feature_id: Mapped[int | None] = mapped_column(
+        fk("features.id", SET_NULL), nullable=True, index=True
+    )
+    # Resume after a reload or a model outage (workplan §4.4 GET /sessions/{sid} `current`):
+    # the question on screen, and the answer it follows up on (NULL = not a follow-up).
+    current_question_id: Mapped[int | None] = mapped_column(
+        fk("questions.id", SET_NULL), nullable=True, index=True
+    )
+    # answers -> review_sessions -> answers is a cycle, so this FK is added after both tables exist.
+    current_parent_answer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("answers.id", ondelete=SET_NULL, use_alter=True), nullable=True, index=True
+    )
 
 
 class Answer(Base):
@@ -342,7 +367,7 @@ class Answer(Base):
         fk("questions.id", CASCADE), nullable=False, index=True
     )
     parent_answer_id: Mapped[int | None] = mapped_column(
-        fk("answers.id", CASCADE), nullable=True, index=True
+        fk("answers.id", SET_NULL), nullable=True, index=True
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
     # F6: NULL = "not scored".
