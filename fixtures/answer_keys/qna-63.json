@@ -1,0 +1,3429 @@
+{
+  "repo": "qna-63",
+  "source": "fixtures/repos/qna-63 (Arjun Kaneriya's P3 project, used with his partner's consent)",
+  "written_by": "kaneriya, by reading the code (workplan A-2)",
+  "conventions": [
+    "Hand-written by reading qna-63's source (workplan 4.5). Qualnames are dotted from the repo root: backend.app.<module>.<function>; scripts.seed_demo.*, eval.compare_harness.*.",
+    "Entry line = the `def` line, not the decorator line (decorators can span several lines, e.g. backend/app/routers/qa.py:100-102). A __main__ block is the symbol <module>.__main__ at the `if __name__ == \"__main__\":` line (workplan F4).",
+    "Edge line = the line where the call expression starts. Two calls to the same callee on one line are one edge.",
+    "Edges are every statically named call to a repo-defined function or class that is reachable from some entry point by following such calls. Library calls (fastapi, sqlalchemy, httpx, stdlib, pydantic inherited methods such as Model.model_validate) are left out.",
+    "Edges with \"instantiates\": true call a repo-defined class (SQLAlchemy model, Pydantic schema, dataclass or exception). The callee is the class qualname; whether the extractor maps it to the class or to Class.__init__ is its choice. These edges are not followed further (class bodies are not traversed).",
+    "Name collisions that must NOT resolve to repo code: db.add(...), set.add(...) and func.count(...) look like backend.app.services.rag.clients.chroma.add / .count by name alone, but are library calls.",
+    "FastAPI dependencies (Depends(get_current_user), Depends(require_admin), Depends(require_rag_staff), Depends(get_db), ...) are references FastAPI calls at request time, not call edges. Nothing inside a dependency function is in this key unless a handler also calls it directly."
+  ],
+  "entry_points": [
+    {
+      "qualname": "backend.app.routers.health.health",
+      "path": "backend/app/routers/health.py",
+      "line": 7,
+      "kind": "route",
+      "label": "GET /api/health"
+    },
+    {
+      "qualname": "backend.app.routers.auth.login",
+      "path": "backend/app/routers/auth.py",
+      "line": 64,
+      "kind": "route",
+      "label": "POST /api/auth/login"
+    },
+    {
+      "qualname": "backend.app.routers.auth.oauth2_callback",
+      "path": "backend/app/routers/auth.py",
+      "line": 102,
+      "kind": "route",
+      "label": "GET /api/auth/oauth2-callback"
+    },
+    {
+      "qualname": "backend.app.routers.auth.exchange_temp",
+      "path": "backend/app/routers/auth.py",
+      "line": 177,
+      "kind": "route",
+      "label": "POST /api/auth/exchange-temp"
+    },
+    {
+      "qualname": "backend.app.routers.auth.refresh_token",
+      "path": "backend/app/routers/auth.py",
+      "line": 210,
+      "kind": "route",
+      "label": "POST /api/auth/refresh"
+    },
+    {
+      "qualname": "backend.app.routers.auth.logout",
+      "path": "backend/app/routers/auth.py",
+      "line": 240,
+      "kind": "route",
+      "label": "POST /api/auth/logout"
+    },
+    {
+      "qualname": "backend.app.routers.admin.list_courses",
+      "path": "backend/app/routers/admin.py",
+      "line": 45,
+      "kind": "route",
+      "label": "GET /api/admin/courses"
+    },
+    {
+      "qualname": "backend.app.routers.admin.create_course",
+      "path": "backend/app/routers/admin.py",
+      "line": 56,
+      "kind": "route",
+      "label": "POST /api/admin/courses"
+    },
+    {
+      "qualname": "backend.app.routers.admin.get_course",
+      "path": "backend/app/routers/admin.py",
+      "line": 71,
+      "kind": "route",
+      "label": "GET /api/admin/courses/{course_id}"
+    },
+    {
+      "qualname": "backend.app.routers.admin.update_course",
+      "path": "backend/app/routers/admin.py",
+      "line": 83,
+      "kind": "route",
+      "label": "PUT /api/admin/courses/{course_id}"
+    },
+    {
+      "qualname": "backend.app.routers.admin.list_roster",
+      "path": "backend/app/routers/admin.py",
+      "line": 105,
+      "kind": "route",
+      "label": "GET /api/admin/courses/{course_id}/roster"
+    },
+    {
+      "qualname": "backend.app.routers.admin.upload_roster",
+      "path": "backend/app/routers/admin.py",
+      "line": 122,
+      "kind": "route",
+      "label": "POST /api/admin/courses/{course_id}/roster"
+    },
+    {
+      "qualname": "backend.app.routers.admin.import_roster_rows",
+      "path": "backend/app/routers/admin.py",
+      "line": 138,
+      "kind": "route",
+      "label": "POST /api/admin/courses/{course_id}/roster/import"
+    },
+    {
+      "qualname": "backend.app.routers.admin.patch_roster_entry",
+      "path": "backend/app/routers/admin.py",
+      "line": 159,
+      "kind": "route",
+      "label": "PATCH /api/admin/courses/{course_id}/roster/{roster_id}"
+    },
+    {
+      "qualname": "backend.app.routers.admin.list_staff",
+      "path": "backend/app/routers/admin.py",
+      "line": 191,
+      "kind": "route",
+      "label": "GET /api/admin/courses/{course_id}/staff"
+    },
+    {
+      "qualname": "backend.app.routers.admin.upload_staff",
+      "path": "backend/app/routers/admin.py",
+      "line": 211,
+      "kind": "route",
+      "label": "POST /api/admin/courses/{course_id}/staff"
+    },
+    {
+      "qualname": "backend.app.routers.admin.list_users",
+      "path": "backend/app/routers/admin.py",
+      "line": 234,
+      "kind": "route",
+      "label": "GET /api/admin/users"
+    },
+    {
+      "qualname": "backend.app.routers.admin.create_user",
+      "path": "backend/app/routers/admin.py",
+      "line": 243,
+      "kind": "route",
+      "label": "POST /api/admin/users"
+    },
+    {
+      "qualname": "backend.app.routers.admin.get_user",
+      "path": "backend/app/routers/admin.py",
+      "line": 269,
+      "kind": "route",
+      "label": "GET /api/admin/users/{user_id}"
+    },
+    {
+      "qualname": "backend.app.routers.admin.update_user",
+      "path": "backend/app/routers/admin.py",
+      "line": 304,
+      "kind": "route",
+      "label": "PUT /api/admin/users/{user_id}"
+    },
+    {
+      "qualname": "backend.app.routers.admin.delete_user",
+      "path": "backend/app/routers/admin.py",
+      "line": 332,
+      "kind": "route",
+      "label": "DELETE /api/admin/users/{user_id}"
+    },
+    {
+      "qualname": "backend.app.routers.admin.grant_course_access",
+      "path": "backend/app/routers/admin.py",
+      "line": 351,
+      "kind": "route",
+      "label": "POST /api/admin/users/{user_id}/course-access"
+    },
+    {
+      "qualname": "backend.app.routers.admin.revoke_course_access",
+      "path": "backend/app/routers/admin.py",
+      "line": 383,
+      "kind": "route",
+      "label": "DELETE /api/admin/users/{user_id}/course-access/{course_id}"
+    },
+    {
+      "qualname": "backend.app.routers.qa.get_my_courses",
+      "path": "backend/app/routers/qa.py",
+      "line": 51,
+      "kind": "route",
+      "label": "GET /api/courses/mine"
+    },
+    {
+      "qualname": "backend.app.routers.qa.list_categories",
+      "path": "backend/app/routers/qa.py",
+      "line": 92,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/categories"
+    },
+    {
+      "qualname": "backend.app.routers.qa.create_category",
+      "path": "backend/app/routers/qa.py",
+      "line": 103,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/categories"
+    },
+    {
+      "qualname": "backend.app.routers.qa.update_category",
+      "path": "backend/app/routers/qa.py",
+      "line": 117,
+      "kind": "route",
+      "label": "PATCH /api/courses/{course_id}/categories/{category_id}"
+    },
+    {
+      "qualname": "backend.app.routers.qa.delete_category",
+      "path": "backend/app/routers/qa.py",
+      "line": 128,
+      "kind": "route",
+      "label": "DELETE /api/courses/{course_id}/categories/{category_id}"
+    },
+    {
+      "qualname": "backend.app.routers.qa.list_questions",
+      "path": "backend/app/routers/qa.py",
+      "line": 147,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/questions"
+    },
+    {
+      "qualname": "backend.app.routers.qa.create_question",
+      "path": "backend/app/routers/qa.py",
+      "line": 172,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/questions"
+    },
+    {
+      "qualname": "backend.app.routers.qa.get_question",
+      "path": "backend/app/routers/qa.py",
+      "line": 212,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/questions/{question_id}"
+    },
+    {
+      "qualname": "backend.app.routers.qa.create_post",
+      "path": "backend/app/routers/qa.py",
+      "line": 235,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/questions/{question_id}/posts"
+    },
+    {
+      "qualname": "backend.app.routers.qa.set_post_accepted",
+      "path": "backend/app/routers/qa.py",
+      "line": 256,
+      "kind": "route",
+      "label": "PATCH /api/courses/{course_id}/questions/{question_id}/posts/{post_id}/accept"
+    },
+    {
+      "qualname": "backend.app.routers.qa.set_post_hidden",
+      "path": "backend/app/routers/qa.py",
+      "line": 278,
+      "kind": "route",
+      "label": "PATCH /api/courses/{course_id}/questions/{question_id}/posts/{post_id}/hide"
+    },
+    {
+      "qualname": "backend.app.routers.qa.close_question",
+      "path": "backend/app/routers/qa.py",
+      "line": 308,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/questions/{question_id}/close"
+    },
+    {
+      "qualname": "backend.app.routers.qa.reopen_question",
+      "path": "backend/app/routers/qa.py",
+      "line": 326,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/questions/{question_id}/reopen"
+    },
+    {
+      "qualname": "backend.app.routers.rag.register_url_resource",
+      "path": "backend/app/routers/rag.py",
+      "line": 203,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources"
+    },
+    {
+      "qualname": "backend.app.routers.rag.resync_resource",
+      "path": "backend/app/routers/rag.py",
+      "line": 232,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources/{resource_id}/resync"
+    },
+    {
+      "qualname": "backend.app.routers.rag.list_resources",
+      "path": "backend/app/routers/rag.py",
+      "line": 254,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/rag/resources"
+    },
+    {
+      "qualname": "backend.app.routers.rag.upload_resource",
+      "path": "backend/app/routers/rag.py",
+      "line": 261,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources/upload"
+    },
+    {
+      "qualname": "backend.app.routers.rag.reupload_resource",
+      "path": "backend/app/routers/rag.py",
+      "line": 287,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources/{resource_id}/upload"
+    },
+    {
+      "qualname": "backend.app.routers.rag.archive_resource",
+      "path": "backend/app/routers/rag.py",
+      "line": 311,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources/{resource_id}/archive"
+    },
+    {
+      "qualname": "backend.app.routers.rag.unarchive_resource",
+      "path": "backend/app/routers/rag.py",
+      "line": 322,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources/{resource_id}/unarchive"
+    },
+    {
+      "qualname": "backend.app.routers.rag.list_profiles",
+      "path": "backend/app/routers/rag.py",
+      "line": 343,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/rag/profiles"
+    },
+    {
+      "qualname": "backend.app.routers.rag.create_profile",
+      "path": "backend/app/routers/rag.py",
+      "line": 349,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/profiles"
+    },
+    {
+      "qualname": "backend.app.routers.rag.update_profile",
+      "path": "backend/app/routers/rag.py",
+      "line": 360,
+      "kind": "route",
+      "label": "PATCH /api/courses/{course_id}/rag/profiles/{name}"
+    },
+    {
+      "qualname": "backend.app.routers.rag.activate_profile",
+      "path": "backend/app/routers/rag.py",
+      "line": 370,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/profiles/{name}/activate"
+    },
+    {
+      "qualname": "backend.app.routers.rag.ingest_profile",
+      "path": "backend/app/routers/rag.py",
+      "line": 384,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/profiles/{name}/ingest"
+    },
+    {
+      "qualname": "backend.app.routers.rag.get_run",
+      "path": "backend/app/routers/rag.py",
+      "line": 394,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/rag/runs/{run_id}"
+    },
+    {
+      "qualname": "backend.app.routers.rag.rag_status",
+      "path": "backend/app/routers/rag.py",
+      "line": 413,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/rag/status"
+    },
+    {
+      "qualname": "backend.app.routers.rag.compare",
+      "path": "backend/app/routers/rag.py",
+      "line": 456,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/compare"
+    },
+    {
+      "qualname": "backend.app.routers.rag.mint_citation_ticket",
+      "path": "backend/app/routers/rag.py",
+      "line": 504,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/citations/{citation_id}/ticket"
+    },
+    {
+      "qualname": "backend.app.routers.rag.mint_file_ticket",
+      "path": "backend/app/routers/rag.py",
+      "line": 526,
+      "kind": "route",
+      "label": "POST /api/courses/{course_id}/rag/resources/{resource_id}/files/ticket"
+    },
+    {
+      "qualname": "backend.app.routers.rag.view_file",
+      "path": "backend/app/routers/rag.py",
+      "line": 565,
+      "kind": "route",
+      "label": "GET /api/courses/{course_id}/rag/view"
+    },
+    {
+      "qualname": "scripts.seed_demo.__main__",
+      "path": "scripts/seed_demo.py",
+      "line": 436,
+      "kind": "main",
+      "label": "__main__ scripts/seed_demo.py"
+    },
+    {
+      "qualname": "eval.compare_harness.__main__",
+      "path": "eval/compare_harness.py",
+      "line": 303,
+      "kind": "main",
+      "label": "__main__ eval/compare_harness.py"
+    }
+  ],
+  "edges": [
+    {
+      "caller": "backend.app.common.uploads.read_upload_capped",
+      "callee": "backend.app.common.exceptions.PayloadTooLargeError",
+      "line": 32,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.create_course",
+      "callee": "backend.app.models.course.Course",
+      "line": 61,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.create_user",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 250,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.create_user",
+      "callee": "backend.app.models.user.User",
+      "line": 252,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.create_user",
+      "callee": "backend.app.services.auth_service.hash_password",
+      "line": 257
+    },
+    {
+      "caller": "backend.app.routers.admin.delete_user",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 339,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.delete_user",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 341,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.get_course",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 78,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.get_user",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 276,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.grant_course_access",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 359,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.grant_course_access",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 362,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.grant_course_access",
+      "callee": "backend.app.models.course.UserCourseAccess",
+      "line": 375,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.import_roster_rows",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 146,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.import_roster_rows",
+      "callee": "backend.app.services.roster_service.process_roster_rows",
+      "line": 151
+    },
+    {
+      "caller": "backend.app.routers.admin.list_roster",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 112,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.list_staff",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 198,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.patch_roster_entry",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 173,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.revoke_course_access",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 397,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.update_course",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 91,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.update_user",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 312,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.update_user",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 318,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.update_user",
+      "callee": "backend.app.services.auth_service.hash_password",
+      "line": 325
+    },
+    {
+      "caller": "backend.app.routers.admin.upload_roster",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 130,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.upload_roster",
+      "callee": "backend.app.common.uploads.read_upload_capped",
+      "line": 131
+    },
+    {
+      "caller": "backend.app.routers.admin.upload_roster",
+      "callee": "backend.app.services.roster_service.process_roster_csv",
+      "line": 132
+    },
+    {
+      "caller": "backend.app.routers.admin.upload_staff",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 221,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.admin.upload_staff",
+      "callee": "backend.app.common.uploads.read_upload_capped",
+      "line": 222
+    },
+    {
+      "caller": "backend.app.routers.admin.upload_staff",
+      "callee": "backend.app.services.staff_service.process_staff_csv",
+      "line": 223
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 185,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.services.auth_service.decode_token",
+      "line": 187
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 189,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 191,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.services.auth_service.get_user_by_id",
+      "line": 193
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 195,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.services.auth_service.create_access_token",
+      "line": 197
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.services.auth_service.create_refresh_token",
+      "line": 198
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.routers.auth._set_refresh_cookie",
+      "line": 199
+    },
+    {
+      "caller": "backend.app.routers.auth.exchange_temp",
+      "callee": "backend.app.schemas.auth.TokenResponse",
+      "line": 201,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 73,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.services.auth_service.get_or_create_user_by_netid",
+      "line": 74
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.schemas.auth.TempTokenResponse",
+      "line": 76,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.services.auth_service.create_temp_token",
+      "line": 76
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.services.auth_service.authenticate_local",
+      "line": 79
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 81,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.services.auth_service.create_access_token",
+      "line": 84
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.services.auth_service.create_refresh_token",
+      "line": 85
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.routers.auth._set_refresh_cookie",
+      "line": 86
+    },
+    {
+      "caller": "backend.app.routers.auth.login",
+      "callee": "backend.app.schemas.auth.TokenResponse",
+      "line": 89,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.logout",
+      "callee": "backend.app.routers.auth._clear_refresh_cookie",
+      "line": 241
+    },
+    {
+      "caller": "backend.app.routers.auth.oauth2_callback",
+      "callee": "backend.app.routers.auth._redirect_html",
+      "line": 129
+    },
+    {
+      "caller": "backend.app.routers.auth.oauth2_callback",
+      "callee": "backend.app.routers.auth._redirect_html",
+      "line": 140
+    },
+    {
+      "caller": "backend.app.routers.auth.oauth2_callback",
+      "callee": "backend.app.services.auth_service.get_or_create_user_by_netid",
+      "line": 145
+    },
+    {
+      "caller": "backend.app.routers.auth.oauth2_callback",
+      "callee": "backend.app.services.auth_service.create_temp_token",
+      "line": 148
+    },
+    {
+      "caller": "backend.app.routers.auth.oauth2_callback",
+      "callee": "backend.app.routers.auth._redirect_html",
+      "line": 152
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.services.auth_service.decode_token",
+      "line": 216
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 218,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 221,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.services.auth_service.get_user_by_id",
+      "line": 223
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.common.exceptions.UnauthorizedError",
+      "line": 225,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.services.auth_service.create_access_token",
+      "line": 227
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.services.auth_service.create_refresh_token",
+      "line": 228
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.routers.auth._set_refresh_cookie",
+      "line": 229
+    },
+    {
+      "caller": "backend.app.routers.auth.refresh_token",
+      "callee": "backend.app.schemas.auth.RefreshResponse",
+      "line": 231,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.qa.close_question",
+      "callee": "backend.app.services.qa_service.close_question",
+      "line": 314
+    },
+    {
+      "caller": "backend.app.routers.qa.close_question",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 316
+    },
+    {
+      "caller": "backend.app.routers.qa.close_question",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 317
+    },
+    {
+      "caller": "backend.app.routers.qa.create_category",
+      "callee": "backend.app.services.qa_service.create_category",
+      "line": 109
+    },
+    {
+      "caller": "backend.app.routers.qa.create_post",
+      "callee": "backend.app.services.qa_service.create_post",
+      "line": 242
+    },
+    {
+      "caller": "backend.app.routers.qa.create_post",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 246
+    },
+    {
+      "caller": "backend.app.routers.qa.create_post",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 247
+    },
+    {
+      "caller": "backend.app.routers.qa.create_question",
+      "callee": "backend.app.services.rag.attempts.initial_status",
+      "line": 190
+    },
+    {
+      "caller": "backend.app.routers.qa.create_question",
+      "callee": "backend.app.services.qa_service.create_question",
+      "line": 191
+    },
+    {
+      "caller": "backend.app.routers.qa.create_question",
+      "callee": "backend.app.services.rag.attempts.hand_off",
+      "line": 196
+    },
+    {
+      "caller": "backend.app.routers.qa.create_question",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 199
+    },
+    {
+      "caller": "backend.app.routers.qa.create_question",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 200
+    },
+    {
+      "caller": "backend.app.routers.qa.delete_category",
+      "callee": "backend.app.services.qa_service.delete_category",
+      "line": 134
+    },
+    {
+      "caller": "backend.app.routers.qa.get_my_courses",
+      "callee": "backend.app.services.qa_service.get_course",
+      "line": 74
+    },
+    {
+      "caller": "backend.app.routers.qa.get_question",
+      "callee": "backend.app.services.qa_service.get_question",
+      "line": 218
+    },
+    {
+      "caller": "backend.app.routers.qa.get_question",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 219
+    },
+    {
+      "caller": "backend.app.routers.qa.get_question",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 220
+    },
+    {
+      "caller": "backend.app.routers.qa.list_categories",
+      "callee": "backend.app.services.qa_service.list_categories",
+      "line": 97
+    },
+    {
+      "caller": "backend.app.routers.qa.list_questions",
+      "callee": "backend.app.services.qa_service.list_questions",
+      "line": 157
+    },
+    {
+      "caller": "backend.app.routers.qa.list_questions",
+      "callee": "backend.app.services.qa_service.serialize_question_summary",
+      "line": 159
+    },
+    {
+      "caller": "backend.app.routers.qa.list_questions",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 160
+    },
+    {
+      "caller": "backend.app.routers.qa.reopen_question",
+      "callee": "backend.app.services.qa_service.reopen_question",
+      "line": 332
+    },
+    {
+      "caller": "backend.app.routers.qa.reopen_question",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 334
+    },
+    {
+      "caller": "backend.app.routers.qa.reopen_question",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 335
+    },
+    {
+      "caller": "backend.app.routers.qa.set_post_accepted",
+      "callee": "backend.app.services.qa_service.set_post_accepted",
+      "line": 264
+    },
+    {
+      "caller": "backend.app.routers.qa.set_post_accepted",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 268
+    },
+    {
+      "caller": "backend.app.routers.qa.set_post_accepted",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 269
+    },
+    {
+      "caller": "backend.app.routers.qa.set_post_hidden",
+      "callee": "backend.app.services.qa_service.set_post_hidden",
+      "line": 289
+    },
+    {
+      "caller": "backend.app.routers.qa.set_post_hidden",
+      "callee": "backend.app.services.qa_service.serialize_question_detail",
+      "line": 293
+    },
+    {
+      "caller": "backend.app.routers.qa.set_post_hidden",
+      "callee": "backend.app.routers.qa._is_staff",
+      "line": 294
+    },
+    {
+      "caller": "backend.app.routers.qa.update_category",
+      "callee": "backend.app.services.qa_service.update_category",
+      "line": 124
+    },
+    {
+      "caller": "backend.app.routers.rag._clone",
+      "callee": "backend.app.services.rag.repo.clone_snapshot",
+      "line": 146
+    },
+    {
+      "caller": "backend.app.routers.rag._clone",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 150,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._compare_error",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 451,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._content",
+      "callee": "backend.app.services.rag.resources.SnapshotContent",
+      "line": 194,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._fetch_or_clone",
+      "callee": "backend.app.routers.rag._clone",
+      "line": 157
+    },
+    {
+      "caller": "backend.app.routers.rag._fetch_or_clone",
+      "callee": "backend.app.routers.rag._fetch_web",
+      "line": 158
+    },
+    {
+      "caller": "backend.app.routers.rag._fetch_web",
+      "callee": "backend.app.services.rag.resources.fetch_web_snapshot",
+      "line": 131
+    },
+    {
+      "caller": "backend.app.routers.rag._fetch_web",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 133,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._fetch_web",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 137,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 106,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.common.uploads.read_upload_capped",
+      "line": 110
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.services.rag.uploads.parse_zip",
+      "line": 113
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.services.rag.uploads.parse_single_file",
+      "line": 114
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.common.uploads.read_upload_capped",
+      "line": 117
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.common.exceptions.PayloadTooLargeError",
+      "line": 120,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.services.rag.uploads.parse_folder",
+      "line": 122
+    },
+    {
+      "caller": "backend.app.routers.rag._parse_upload",
+      "callee": "backend.app.routers.rag._upload_error",
+      "line": 124
+    },
+    {
+      "caller": "backend.app.routers.rag._profile_out",
+      "callee": "backend.app.services.rag.profiles.serialize_profiles",
+      "line": 338
+    },
+    {
+      "caller": "backend.app.routers.rag._reingest_target",
+      "callee": "backend.app.services.rag.profiles.get_profile",
+      "line": 165
+    },
+    {
+      "caller": "backend.app.routers.rag._reingest_target",
+      "callee": "backend.app.services.rag.profiles.active_profile_id",
+      "line": 166
+    },
+    {
+      "caller": "backend.app.routers.rag._snapshot_and_reingest",
+      "callee": "backend.app.services.rag.resources.add_snapshot",
+      "line": 174
+    },
+    {
+      "caller": "backend.app.routers.rag._snapshot_and_reingest",
+      "callee": "backend.app.services.rag.ingestion.start_run",
+      "line": 179
+    },
+    {
+      "caller": "backend.app.routers.rag._snapshot_and_reingest",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 181,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag._snapshot_and_reingest",
+      "callee": "backend.app.services.rag.resources.serialize_resources",
+      "line": 186
+    },
+    {
+      "caller": "backend.app.routers.rag._snapshot_and_reingest",
+      "callee": "backend.app.services.rag.profiles.serialize_run",
+      "line": 188
+    },
+    {
+      "caller": "backend.app.routers.rag._upload_error",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 96,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.activate_profile",
+      "callee": "backend.app.services.rag.profiles.get_profile",
+      "line": 372
+    },
+    {
+      "caller": "backend.app.routers.rag.activate_profile",
+      "callee": "backend.app.services.rag.profiles.activate",
+      "line": 373
+    },
+    {
+      "caller": "backend.app.routers.rag.activate_profile",
+      "callee": "backend.app.routers.rag._profile_out",
+      "line": 375
+    },
+    {
+      "caller": "backend.app.routers.rag.archive_resource",
+      "callee": "backend.app.services.rag.resources.get_resource",
+      "line": 314
+    },
+    {
+      "caller": "backend.app.routers.rag.archive_resource",
+      "callee": "backend.app.services.rag.resources.set_archived",
+      "line": 315
+    },
+    {
+      "caller": "backend.app.routers.rag.archive_resource",
+      "callee": "backend.app.services.rag.resources.serialize_resources",
+      "line": 317
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.services.rag.pipeline.PipelineConfig",
+      "line": 465,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.services.rag.pipeline.answer",
+      "line": 473
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.routers.rag._compare_error",
+      "line": 478
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 481,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.schemas.rag.CompareResponse",
+      "line": 484,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.schemas.rag.CompareChunk",
+      "line": 487,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.compare",
+      "callee": "backend.app.schemas.rag.CompareMetrics",
+      "line": 496,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.create_profile",
+      "callee": "backend.app.services.rag.profiles.create_profile",
+      "line": 354
+    },
+    {
+      "caller": "backend.app.routers.rag.create_profile",
+      "callee": "backend.app.routers.rag._profile_out",
+      "line": 356
+    },
+    {
+      "caller": "backend.app.routers.rag.get_run",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 408,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.get_run",
+      "callee": "backend.app.services.rag.profiles.serialize_run",
+      "line": 409
+    },
+    {
+      "caller": "backend.app.routers.rag.ingest_profile",
+      "callee": "backend.app.services.rag.profiles.get_profile",
+      "line": 388
+    },
+    {
+      "caller": "backend.app.routers.rag.ingest_profile",
+      "callee": "backend.app.services.rag.ingestion.start_run",
+      "line": 389
+    },
+    {
+      "caller": "backend.app.routers.rag.ingest_profile",
+      "callee": "backend.app.services.rag.profiles.serialize_run",
+      "line": 390
+    },
+    {
+      "caller": "backend.app.routers.rag.list_profiles",
+      "callee": "backend.app.services.rag.profiles.list_profiles",
+      "line": 344
+    },
+    {
+      "caller": "backend.app.routers.rag.list_profiles",
+      "callee": "backend.app.services.rag.profiles.serialize_profiles",
+      "line": 345
+    },
+    {
+      "caller": "backend.app.routers.rag.list_resources",
+      "callee": "backend.app.services.rag.resources.serialize_resources",
+      "line": 255
+    },
+    {
+      "caller": "backend.app.routers.rag.list_resources",
+      "callee": "backend.app.services.rag.resources.list_resources",
+      "line": 256
+    },
+    {
+      "caller": "backend.app.routers.rag.mint_citation_ticket",
+      "callee": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "line": 512
+    },
+    {
+      "caller": "backend.app.routers.rag.mint_citation_ticket",
+      "callee": "backend.app.redis_client.get_redis",
+      "line": 514
+    },
+    {
+      "caller": "backend.app.routers.rag.mint_file_ticket",
+      "callee": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "line": 535
+    },
+    {
+      "caller": "backend.app.routers.rag.mint_file_ticket",
+      "callee": "backend.app.redis_client.get_redis",
+      "line": 537
+    },
+    {
+      "caller": "backend.app.routers.rag.rag_status",
+      "callee": "backend.app.services.rag.status.service_status",
+      "line": 417
+    },
+    {
+      "caller": "backend.app.routers.rag.register_url_resource",
+      "callee": "backend.app.services.rag.repo.parse_project_path",
+      "line": 211
+    },
+    {
+      "caller": "backend.app.routers.rag.register_url_resource",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 213,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.register_url_resource",
+      "callee": "backend.app.routers.rag._fetch_or_clone",
+      "line": 214
+    },
+    {
+      "caller": "backend.app.routers.rag.register_url_resource",
+      "callee": "backend.app.services.rag.resources.create_resource",
+      "line": 215
+    },
+    {
+      "caller": "backend.app.routers.rag.register_url_resource",
+      "callee": "backend.app.services.rag.resources.add_snapshot",
+      "line": 225
+    },
+    {
+      "caller": "backend.app.routers.rag.register_url_resource",
+      "callee": "backend.app.services.rag.resources.serialize_resources",
+      "line": 227
+    },
+    {
+      "caller": "backend.app.routers.rag.resync_resource",
+      "callee": "backend.app.services.rag.resources.get_resource",
+      "line": 241
+    },
+    {
+      "caller": "backend.app.routers.rag.resync_resource",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 243,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.resync_resource",
+      "callee": "backend.app.routers.rag._reingest_target",
+      "line": 248
+    },
+    {
+      "caller": "backend.app.routers.rag.resync_resource",
+      "callee": "backend.app.routers.rag._fetch_or_clone",
+      "line": 249
+    },
+    {
+      "caller": "backend.app.routers.rag.resync_resource",
+      "callee": "backend.app.routers.rag._snapshot_and_reingest",
+      "line": 250
+    },
+    {
+      "caller": "backend.app.routers.rag.reupload_resource",
+      "callee": "backend.app.services.rag.resources.get_resource",
+      "line": 298
+    },
+    {
+      "caller": "backend.app.routers.rag.reupload_resource",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 300,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.reupload_resource",
+      "callee": "backend.app.routers.rag._reingest_target",
+      "line": 305
+    },
+    {
+      "caller": "backend.app.routers.rag.reupload_resource",
+      "callee": "backend.app.routers.rag._parse_upload",
+      "line": 306
+    },
+    {
+      "caller": "backend.app.routers.rag.reupload_resource",
+      "callee": "backend.app.routers.rag._content",
+      "line": 307
+    },
+    {
+      "caller": "backend.app.routers.rag.reupload_resource",
+      "callee": "backend.app.routers.rag._snapshot_and_reingest",
+      "line": 307
+    },
+    {
+      "caller": "backend.app.routers.rag.unarchive_resource",
+      "callee": "backend.app.services.rag.resources.get_resource",
+      "line": 325
+    },
+    {
+      "caller": "backend.app.routers.rag.unarchive_resource",
+      "callee": "backend.app.services.rag.resources.set_archived",
+      "line": 326
+    },
+    {
+      "caller": "backend.app.routers.rag.unarchive_resource",
+      "callee": "backend.app.services.rag.resources.serialize_resources",
+      "line": 328
+    },
+    {
+      "caller": "backend.app.routers.rag.update_profile",
+      "callee": "backend.app.services.rag.profiles.get_profile",
+      "line": 363
+    },
+    {
+      "caller": "backend.app.routers.rag.update_profile",
+      "callee": "backend.app.routers.rag._profile_out",
+      "line": 366
+    },
+    {
+      "caller": "backend.app.routers.rag.upload_resource",
+      "callee": "backend.app.routers.rag._parse_upload",
+      "line": 271
+    },
+    {
+      "caller": "backend.app.routers.rag.upload_resource",
+      "callee": "backend.app.services.rag.resources.create_resource",
+      "line": 272
+    },
+    {
+      "caller": "backend.app.routers.rag.upload_resource",
+      "callee": "backend.app.routers.rag._content",
+      "line": 280
+    },
+    {
+      "caller": "backend.app.routers.rag.upload_resource",
+      "callee": "backend.app.services.rag.resources.add_snapshot",
+      "line": 280
+    },
+    {
+      "caller": "backend.app.routers.rag.upload_resource",
+      "callee": "backend.app.services.rag.resources.serialize_resources",
+      "line": 282
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.services.rag.file_tickets.redeem",
+      "line": 574
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.redis_client.get_redis",
+      "line": 575
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.services.rag.file_tickets.still_member",
+      "line": 578
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 581,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 591,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.services.rag.viewer.render",
+      "line": 592
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.services.rag.file_tickets.view_path",
+      "line": 605
+    },
+    {
+      "caller": "backend.app.routers.rag.view_file",
+      "callee": "backend.app.routers.rag._secure_cookie",
+      "line": 608
+    },
+    {
+      "caller": "backend.app.services.auth_service._make_token",
+      "callee": "backend.app.services.auth_service._private_key",
+      "line": 107
+    },
+    {
+      "caller": "backend.app.services.auth_service._private_key",
+      "callee": "backend.app.services.auth_service._ensure_auto_keys",
+      "line": 80
+    },
+    {
+      "caller": "backend.app.services.auth_service._public_key",
+      "callee": "backend.app.services.auth_service._ensure_auto_keys",
+      "line": 90
+    },
+    {
+      "caller": "backend.app.services.auth_service._sync_roster_course_access",
+      "callee": "backend.app.models.course.UserCourseAccess",
+      "line": 184,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.auth_service.authenticate_local",
+      "callee": "backend.app.services.auth_service.get_user_by_username",
+      "line": 224
+    },
+    {
+      "caller": "backend.app.services.auth_service.authenticate_local",
+      "callee": "backend.app.services.auth_service.verify_password",
+      "line": 227
+    },
+    {
+      "caller": "backend.app.services.auth_service.create_access_token",
+      "callee": "backend.app.services.auth_service._private_key",
+      "line": 119
+    },
+    {
+      "caller": "backend.app.services.auth_service.create_refresh_token",
+      "callee": "backend.app.services.auth_service._make_token",
+      "line": 123
+    },
+    {
+      "caller": "backend.app.services.auth_service.create_temp_token",
+      "callee": "backend.app.services.auth_service._make_token",
+      "line": 127
+    },
+    {
+      "caller": "backend.app.services.auth_service.decode_token",
+      "callee": "backend.app.services.auth_service._public_key",
+      "line": 137
+    },
+    {
+      "caller": "backend.app.services.auth_service.get_or_create_user_by_netid",
+      "callee": "backend.app.services.auth_service._sync_roster_course_access",
+      "line": 200
+    },
+    {
+      "caller": "backend.app.services.auth_service.get_or_create_user_by_netid",
+      "callee": "backend.app.models.user.User",
+      "line": 206,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.auth_service.get_or_create_user_by_netid",
+      "callee": "backend.app.services.auth_service._sync_roster_course_access",
+      "line": 214
+    },
+    {
+      "caller": "backend.app.services.qa_service._get_question",
+      "callee": "backend.app.services.qa_service._question_load_options",
+      "line": 239
+    },
+    {
+      "caller": "backend.app.services.qa_service._get_question",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 245,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.author_summary",
+      "callee": "backend.app.services.qa_service.display_name",
+      "line": 26
+    },
+    {
+      "caller": "backend.app.services.qa_service.close_question",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 449
+    },
+    {
+      "caller": "backend.app.services.qa_service.close_question",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 451,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.close_question",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 457
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_category",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 182,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_category",
+      "callee": "backend.app.models.qa.Category",
+      "line": 186,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_post",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 337
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_post",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 339,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_post",
+      "callee": "backend.app.models.qa.Post",
+      "line": 341,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_post",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 357
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_question",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 301,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_question",
+      "callee": "backend.app.models.qa.Question",
+      "line": 305,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_question",
+      "callee": "backend.app.models.qa.QuestionCategory",
+      "line": 315,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_question",
+      "callee": "backend.app.models.rag.AiAnswerAttempt",
+      "line": 317,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.create_question",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 321
+    },
+    {
+      "caller": "backend.app.services.qa_service.delete_category",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 221,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.get_course",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 482,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.get_question",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 277
+    },
+    {
+      "caller": "backend.app.services.qa_service.list_questions",
+      "callee": "backend.app.services.qa_service._question_load_options",
+      "line": 258
+    },
+    {
+      "caller": "backend.app.services.qa_service.reopen_question",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 463
+    },
+    {
+      "caller": "backend.app.services.qa_service.reopen_question",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 465,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.reopen_question",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 471
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_citation",
+      "callee": "backend.app.services.rag.citations.citation_view",
+      "line": 45
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_post",
+      "callee": "backend.app.services.qa_service.author_summary",
+      "line": 92
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_post",
+      "callee": "backend.app.services.qa_service.author_summary",
+      "line": 97
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_post",
+      "callee": "backend.app.services.qa_service.serialize_citation",
+      "line": 100
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_post",
+      "callee": "backend.app.services.qa_service.author_summary",
+      "line": 104
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_detail",
+      "callee": "backend.app.services.qa_service.visible_posts",
+      "line": 126
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_detail",
+      "callee": "backend.app.services.qa_service.author_summary",
+      "line": 133
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_detail",
+      "callee": "backend.app.services.qa_service.serialize_post",
+      "line": 135
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_detail",
+      "callee": "backend.app.services.qa_service.author_summary",
+      "line": 136
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_detail",
+      "callee": "backend.app.services.qa_service.ai_pending",
+      "line": 140
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_detail",
+      "callee": "backend.app.services.qa_service.serialize_attempt",
+      "line": 144
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_summary",
+      "callee": "backend.app.services.qa_service.visible_posts",
+      "line": 110
+    },
+    {
+      "caller": "backend.app.services.qa_service.serialize_question_summary",
+      "callee": "backend.app.services.qa_service.author_summary",
+      "line": 116
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_accepted",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 368
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_accepted",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 371,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_accepted",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 373,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_accepted",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 397
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_hidden",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 414
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_hidden",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 417,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_hidden",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 419,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.qa_service.set_post_hidden",
+      "callee": "backend.app.services.qa_service._get_question",
+      "line": 438
+    },
+    {
+      "caller": "backend.app.services.qa_service.update_category",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 205,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.attempts.initial_status",
+      "callee": "backend.app.services.rag.profiles.active_profile_id",
+      "line": 67
+    },
+    {
+      "caller": "backend.app.services.rag.chunking.extract_visible_text",
+      "callee": "backend.app.services.rag.chunking.VisibleText",
+      "line": 150,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.citations.fragment_directive",
+      "callee": "backend.app.services.rag.citations.encode_fragment_text",
+      "line": 57
+    },
+    {
+      "caller": "backend.app.services.rag.citations.fragment_directive",
+      "callee": "backend.app.services.rag.citations.encode_fragment_text",
+      "line": 59
+    },
+    {
+      "caller": "backend.app.services.rag.clients.chroma._run",
+      "callee": "backend.app.services.rag.clients.chroma._client",
+      "line": 54
+    },
+    {
+      "caller": "backend.app.services.rag.clients.chroma._run",
+      "callee": "backend.app.services.rag.clients.chroma.CollectionNotFound",
+      "line": 57,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.chroma._run",
+      "callee": "backend.app.services.rag.clients.chroma.ChromaError",
+      "line": 61,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.chroma.query",
+      "callee": "backend.app.services.rag.clients.chroma._run",
+      "line": 140
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity._request_json",
+      "callee": "backend.app.services.rag.clients.infinity._client",
+      "line": 63
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity._request_json",
+      "callee": "backend.app.services.rag.clients.infinity.InfinityError",
+      "line": 69,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity._request_json",
+      "callee": "backend.app.services.rag.clients.infinity.InfinityError",
+      "line": 71,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity.embed",
+      "callee": "backend.app.services.rag.clients.infinity._request_json",
+      "line": 103
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity.embed",
+      "callee": "backend.app.services.rag.clients.infinity.InfinityError",
+      "line": 115,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity.embed",
+      "callee": "backend.app.services.rag.clients.infinity.InfinityError",
+      "line": 117,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity.list_models",
+      "callee": "backend.app.services.rag.clients.infinity._request_json",
+      "line": 79
+    },
+    {
+      "caller": "backend.app.services.rag.clients.infinity.list_models",
+      "callee": "backend.app.services.rag.clients.infinity.InfinityError",
+      "line": 83,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama._request_json",
+      "callee": "backend.app.services.rag.clients.ollama._client",
+      "line": 87
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama._request_json",
+      "callee": "backend.app.services.rag.clients.ollama.OllamaTimeout",
+      "line": 96,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama._request_json",
+      "callee": "backend.app.services.rag.clients.ollama.OllamaError",
+      "line": 98,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama._request_json",
+      "callee": "backend.app.services.rag.clients.ollama.OllamaError",
+      "line": 100,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama._request_json",
+      "line": 148
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama.generation_options",
+      "line": 161
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama.OllamaError",
+      "line": 167,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama._optional_int",
+      "line": 169
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama.ChatResult",
+      "line": 170,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama._optional_int",
+      "line": 173
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.chat",
+      "callee": "backend.app.services.rag.clients.ollama._optional_int",
+      "line": 174
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.is_model_pulled",
+      "callee": "backend.app.services.rag.clients.ollama.list_models",
+      "line": 131
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.is_model_pulled",
+      "callee": "backend.app.services.rag.clients.ollama._with_tag",
+      "line": 132
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.list_models",
+      "callee": "backend.app.services.rag.clients.ollama._request_json",
+      "line": 117
+    },
+    {
+      "caller": "backend.app.services.rag.clients.ollama.list_models",
+      "callee": "backend.app.services.rag.clients.ollama.OllamaError",
+      "line": 121,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.net_safety.check_url",
+      "line": 97
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.net_safety.resolve_public",
+      "line": 98
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.fetch._get",
+      "line": 100
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 102,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.fetch.FetchedPage",
+      "line": 104,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 107,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._fetch",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 109,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._get",
+      "callee": "backend.app.services.rag.fetch._ip_url",
+      "line": 55
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._get",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 71,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._get",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 74,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch._get",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 79,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.fetch.fetch_page",
+      "callee": "backend.app.services.rag.fetch._fetch",
+      "line": 124
+    },
+    {
+      "caller": "backend.app.services.rag.fetch.fetch_page",
+      "callee": "backend.app.services.rag.fetch.FetchError",
+      "line": 128,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets._not_found",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 51,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.cookie_name",
+      "callee": "backend.app.services.rag.file_tickets._sha256",
+      "line": 56
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 85
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 96
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 106
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.citations.citation_view",
+      "line": 108
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.citations.fragment_directive",
+      "line": 126
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.file_tickets._store",
+      "line": 128
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_citation_ticket",
+      "callee": "backend.app.services.rag.file_tickets.view_path",
+      "line": 129
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 173
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 180
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "callee": "backend.app.services.rag.citations.resource_type_for",
+      "line": 182
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 186,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "callee": "backend.app.services.rag.file_tickets._store",
+      "line": 189
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.mint_file_ticket",
+      "callee": "backend.app.services.rag.file_tickets.view_path",
+      "line": 198
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 217
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._sha256",
+      "line": 218
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets.cookie_name",
+      "line": 219
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 225
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._sha256",
+      "line": 227
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets.ViewGrant",
+      "line": 231,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 236
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._sha256",
+      "line": 239
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets._not_found",
+      "line": 241
+    },
+    {
+      "caller": "backend.app.services.rag.file_tickets.redeem",
+      "callee": "backend.app.services.rag.file_tickets.ViewGrant",
+      "line": 243,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion._retired_in_window",
+      "callee": "backend.app.services.rag.ingestion._utcnow",
+      "line": 178
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.refusal_error",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 203,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.start_run",
+      "callee": "backend.app.services.rag.ingestion.refusal_error",
+      "line": 212
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.start_run",
+      "callee": "backend.app.services.rag.ingestion.refusal_error",
+      "line": 223
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.start_run",
+      "callee": "backend.app.services.rag.ingestion._retired_in_window",
+      "line": 225
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.start_run",
+      "callee": "backend.app.services.rag.ingestion.refusal_error",
+      "line": 228
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.start_run",
+      "callee": "backend.app.models.rag.RagIngestionRun",
+      "line": 229,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.ingestion.start_run",
+      "callee": "backend.app.services.rag.ingestion.collection_name",
+      "line": 232
+    },
+    {
+      "caller": "backend.app.services.rag.metrics.cpu_percent_between",
+      "callee": "backend.app.services.rag.metrics._totals",
+      "line": 36
+    },
+    {
+      "caller": "backend.app.services.rag.metrics.cpu_percent_between",
+      "callee": "backend.app.services.rag.metrics._totals",
+      "line": 37
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.check_url",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 65,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.check_url",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 70,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.check_url",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 73,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.check_url",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 75,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.check_url",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 77,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.check_url",
+      "callee": "backend.app.services.rag.net_safety.Target",
+      "line": 81,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.resolve_public",
+      "callee": "backend.app.services.rag.net_safety.is_public",
+      "line": 125
+    },
+    {
+      "caller": "backend.app.services.rag.net_safety.resolve_public",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 126,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._collapse",
+      "callee": "backend.app.services.rag.pipeline.Candidate",
+      "line": 263,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._dedupe",
+      "callee": "backend.app.services.rag.pipeline._citation_key",
+      "line": 299
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._load_collection",
+      "callee": "backend.app.services.rag.pipeline.CollectionGone",
+      "line": 246,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._load_profile",
+      "callee": "backend.app.services.rag.profiles.get_profile",
+      "line": 228
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._load_profile",
+      "callee": "backend.app.services.rag.pipeline.ProfileNotFound",
+      "line": 230,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._load_profile",
+      "callee": "backend.app.services.rag.pipeline.ProfileNotReady",
+      "line": 232,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline._load_profile",
+      "callee": "backend.app.services.rag.pipeline._Profile",
+      "line": 233,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.clients.ollama.is_model_pulled",
+      "line": 325
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.GenerationError",
+      "line": 329,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.ModelUnavailable",
+      "line": 331,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.prompt.check_fixed_parts",
+      "line": 333
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.PromptTooLong",
+      "line": 335,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._load_profile",
+      "line": 338
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.clients.infinity.list_models",
+      "line": 340
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.EmbedError",
+      "line": 342,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.EmbeddingModelUnavailable",
+      "line": 344,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.tokenization.truncate_query",
+      "line": 348
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.EmbeddingModelUnavailable",
+      "line": 352,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.metrics.cpu_snapshot",
+      "line": 353
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.clients.infinity.embed",
+      "line": 356
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.EmbedError",
+      "line": 360,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._ms",
+      "line": 361
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._load_collection",
+      "line": 364
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.clients.chroma.query",
+      "line": 367
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.CollectionGone",
+      "line": 374,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.RetrievalError",
+      "line": 376,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._collapse",
+      "line": 377
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._ms",
+      "line": 378
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.PipelineResult",
+      "line": 396,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.Metrics",
+      "line": 400,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.metrics.cpu_percent_between",
+      "line": 404
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.metrics.cpu_snapshot",
+      "line": 405
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._log",
+      "line": 410
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._dedupe",
+      "line": 414
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.prompt.build_prompt",
+      "line": 418
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.PromptTooLong",
+      "line": 422,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.clients.ollama.chat",
+      "line": 434
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._ms",
+      "line": 441
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.GenerationBusy",
+      "line": 443,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.ModelUnavailable",
+      "line": 445,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.GenerationError",
+      "line": 447,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.PipelineResult",
+      "line": 451,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline.Metrics",
+      "line": 455,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.metrics.cpu_percent_between",
+      "line": 459
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.metrics.cpu_snapshot",
+      "line": 459
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._ms",
+      "line": 463
+    },
+    {
+      "caller": "backend.app.services.rag.pipeline.answer",
+      "callee": "backend.app.services.rag.pipeline._log",
+      "line": 473
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.activate",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 115,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.activate",
+      "callee": "backend.app.models.rag.RagCourseSettings",
+      "line": 119,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 47,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.services.rag.tokenization.content_limit",
+      "line": 48
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 52,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.services.rag.profiles.served_models",
+      "line": 57
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 58,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.models.rag.RagIngestionProfile",
+      "line": 62,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.create_profile",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 88,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.get_profile",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 103,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.serialize_profiles",
+      "callee": "backend.app.services.rag.profiles.active_profile_id",
+      "line": 154
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.serialize_profiles",
+      "callee": "backend.app.services.rag.profiles.serialize_run",
+      "line": 165
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.served_models",
+      "callee": "backend.app.services.rag.clients.infinity.list_models",
+      "line": 35
+    },
+    {
+      "caller": "backend.app.services.rag.profiles.served_models",
+      "callee": "backend.app.common.exceptions.QnaError",
+      "line": 37,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.check_fixed_parts",
+      "line": 160
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.prompt_limit",
+      "line": 161
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.tagged_element",
+      "line": 170
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.count_tokens",
+      "line": 171
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.count_tokens",
+      "line": 174
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.chat_template",
+      "line": 175
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.user_message",
+      "line": 175
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.prompt_limit",
+      "line": 177
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.PromptTooLong",
+      "line": 184,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.BuiltPrompt",
+      "line": 185,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.build_prompt",
+      "callee": "backend.app.services.rag.prompt.user_message",
+      "line": 187
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.check_fixed_parts",
+      "callee": "backend.app.services.rag.prompt.fixed_tokens",
+      "line": 128
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.check_fixed_parts",
+      "callee": "backend.app.services.rag.prompt.prompt_limit",
+      "line": 129
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.check_fixed_parts",
+      "callee": "backend.app.services.rag.prompt.PromptTooLong",
+      "line": 130,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.count_tokens",
+      "callee": "backend.app.services.rag.tokenization.load_tokenizer",
+      "line": 104
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.escape_attr",
+      "callee": "backend.app.services.rag.prompt.escape_text",
+      "line": 58
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.fixed_tokens",
+      "callee": "backend.app.services.rag.prompt.chat_template",
+      "line": 119
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.fixed_tokens",
+      "callee": "backend.app.services.rag.prompt.count_tokens",
+      "line": 119
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.fixed_tokens",
+      "callee": "backend.app.services.rag.prompt.user_message",
+      "line": 119
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.tagged_element",
+      "callee": "backend.app.services.rag.prompt.escape_attr",
+      "line": 78
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.tagged_element",
+      "callee": "backend.app.services.rag.prompt.escape_text",
+      "line": 79
+    },
+    {
+      "caller": "backend.app.services.rag.prompt.user_message",
+      "callee": "backend.app.services.rag.prompt.escape_text",
+      "line": 85
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.repo.git_env",
+      "line": 277
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.repo.run_clone",
+      "line": 278
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.repo.clone_command",
+      "line": 279
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 293,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.repo.walk_repo",
+      "line": 294
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 301,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.clone_snapshot",
+      "callee": "backend.app.services.rag.resources.SnapshotContent",
+      "line": 302,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.parse_project_path",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 71,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.parse_project_path",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 81,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.parse_project_path",
+      "callee": "backend.app.services.rag.net_safety.UrlNotAllowed",
+      "line": 89,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo._tree_bytes",
+      "line": 191
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 192,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 194,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo._kill_group",
+      "line": 197
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 201,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo._classify",
+      "line": 201
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo._tree_bytes",
+      "line": 203
+    },
+    {
+      "caller": "backend.app.services.rag.repo.run_clone",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 204,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.walk_repo",
+      "callee": "backend.app.services.rag.uploads.skip_reason",
+      "line": 235
+    },
+    {
+      "caller": "backend.app.services.rag.repo.walk_repo",
+      "callee": "backend.app.services.rag.uploads.extension",
+      "line": 246
+    },
+    {
+      "caller": "backend.app.services.rag.repo.walk_repo",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 251,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.walk_repo",
+      "callee": "backend.app.services.rag.repo.CloneError",
+      "line": 253,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.repo.walk_repo",
+      "callee": "backend.app.services.rag.uploads.extension",
+      "line": 255
+    },
+    {
+      "caller": "backend.app.services.rag.repo.walk_repo",
+      "callee": "backend.app.services.rag.uploads.StoredFile",
+      "line": 257,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.add_snapshot",
+      "callee": "backend.app.models.rag.RagSnapshot",
+      "line": 79,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.add_snapshot",
+      "callee": "backend.app.models.rag.RagFile",
+      "line": 90,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.create_resource",
+      "callee": "backend.app.models.rag.RagResource",
+      "line": 58,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.fetch_web_snapshot",
+      "callee": "backend.app.services.rag.fetch.fetch_page",
+      "line": 216
+    },
+    {
+      "caller": "backend.app.services.rag.resources.fetch_web_snapshot",
+      "callee": "backend.app.services.rag.uploads.StoredFile",
+      "line": 217,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.fetch_web_snapshot",
+      "callee": "backend.app.services.rag.resources._page_content_type",
+      "line": 218
+    },
+    {
+      "caller": "backend.app.services.rag.resources.fetch_web_snapshot",
+      "callee": "backend.app.services.rag.resources.SnapshotContent",
+      "line": 220,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.get_resource",
+      "callee": "backend.app.common.exceptions.NotFoundError",
+      "line": 43,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.resources.set_archived",
+      "callee": "backend.app.common.exceptions.ConflictError",
+      "line": 116,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.status.service_status",
+      "callee": "backend.app.services.rag.status._probe",
+      "line": 63
+    },
+    {
+      "caller": "backend.app.services.rag.status.service_status",
+      "callee": "backend.app.services.rag.status._probe",
+      "line": 64
+    },
+    {
+      "caller": "backend.app.services.rag.status.service_status",
+      "callee": "backend.app.services.rag.status._probe",
+      "line": 65
+    },
+    {
+      "caller": "backend.app.services.rag.status.service_status",
+      "callee": "backend.app.services.rag.profiles.list_profiles",
+      "line": 67
+    },
+    {
+      "caller": "backend.app.services.rag.status.service_status",
+      "callee": "backend.app.services.rag.profiles.active_profile_id",
+      "line": 68
+    },
+    {
+      "caller": "backend.app.services.rag.status.service_status",
+      "callee": "backend.app.services.rag.status.pipeline_env",
+      "line": 83
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.content_limit",
+      "callee": "backend.app.services.rag.tokenization.embedding_model",
+      "line": 180
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.content_limit",
+      "callee": "backend.app.services.rag.tokenization.special_token_count",
+      "line": 180
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.embedding_model",
+      "callee": "backend.app.services.rag.tokenization.UnknownModel",
+      "line": 139,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.load_tokenizer",
+      "callee": "backend.app.services.rag.tokenization.UnknownModel",
+      "line": 146,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.model_input_tokens",
+      "callee": "backend.app.services.rag.tokenization.embedding_model",
+      "line": 185
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.model_input_tokens",
+      "callee": "backend.app.services.rag.tokenization.load_tokenizer",
+      "line": 186
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.special_token_count",
+      "callee": "backend.app.services.rag.tokenization.embedding_model",
+      "line": 173
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.special_token_count",
+      "callee": "backend.app.services.rag.tokenization.load_tokenizer",
+      "line": 174
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.truncate_query",
+      "callee": "backend.app.services.rag.tokenization.embedding_model",
+      "line": 200
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.truncate_query",
+      "callee": "backend.app.services.rag.tokenization.model_input_tokens",
+      "line": 201
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.truncate_query",
+      "callee": "backend.app.services.rag.tokenization.load_tokenizer",
+      "line": 203
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.truncate_query",
+      "callee": "backend.app.services.rag.tokenization.special_token_count",
+      "line": 204
+    },
+    {
+      "caller": "backend.app.services.rag.tokenization.truncate_query",
+      "callee": "backend.app.services.rag.tokenization.model_input_tokens",
+      "line": 208
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._check_path",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 105,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._check_sizes",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 151,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._check_sizes",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 153,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._check_type",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 124,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._finish",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 138,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._finish",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 142,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._finish",
+      "callee": "backend.app.services.rag.uploads.ParsedUpload",
+      "line": 146,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._finish",
+      "callee": "backend.app.services.rag.uploads.manifest_source_ref",
+      "line": 146
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._stored",
+      "callee": "backend.app.services.rag.uploads.extension",
+      "line": 128
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._stored",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 130,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads._stored",
+      "callee": "backend.app.services.rag.uploads.StoredFile",
+      "line": 131,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads._check_type",
+      "line": 256
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 258,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 266,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads._check_path",
+      "line": 268
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 270,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads.skip_reason",
+      "line": 278
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads._check_sizes",
+      "line": 283
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads._stored",
+      "line": 284
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_folder",
+      "callee": "backend.app.services.rag.uploads._finish",
+      "line": 285
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads._check_type",
+      "line": 167
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads._check_path",
+      "line": 169
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads.extension",
+      "line": 170
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 171,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads._check_sizes",
+      "line": 175
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads._finish",
+      "line": 176
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_single_file",
+      "callee": "backend.app.services.rag.uploads._stored",
+      "line": 176
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads._check_type",
+      "line": 196
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 204,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 206,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads._check_path",
+      "line": 210
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 212,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.skip_reason",
+      "line": 223
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 228,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads._check_sizes",
+      "line": 229
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 236,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads.UploadRejected",
+      "line": 238,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads._stored",
+      "line": 242
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.parse_zip",
+      "callee": "backend.app.services.rag.uploads._finish",
+      "line": 243
+    },
+    {
+      "caller": "backend.app.services.rag.uploads.skip_reason",
+      "callee": "backend.app.services.rag.uploads.extension",
+      "line": 112
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render",
+      "callee": "backend.app.services.rag.viewer.render_text",
+      "line": 125
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render",
+      "callee": "backend.app.services.rag.viewer.render_lines",
+      "line": 127
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render",
+      "callee": "backend.app.services.rag.viewer.render_pdf",
+      "line": 129
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render",
+      "callee": "backend.app.services.rag.viewer.render_original",
+      "line": 131
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_lines",
+      "callee": "backend.app.services.rag.chunking.decode_text",
+      "line": 79
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_lines",
+      "callee": "backend.app.services.rag.viewer._html",
+      "line": 89
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_lines",
+      "callee": "backend.app.services.rag.viewer._html_response",
+      "line": 89
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_text",
+      "callee": "backend.app.services.rag.chunking.extract_visible_text",
+      "line": 68
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_text",
+      "callee": "backend.app.services.rag.ingestion.content_type_charset",
+      "line": 68
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_text",
+      "callee": "backend.app.services.rag.viewer._html",
+      "line": 75
+    },
+    {
+      "caller": "backend.app.services.rag.viewer.render_text",
+      "callee": "backend.app.services.rag.viewer._html_response",
+      "line": 75
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.schemas.admin.RosterUploadResult",
+      "line": 74,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.schemas.admin.RosterUploadResult",
+      "line": 85,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.services.roster_service._is_metadata_row",
+      "line": 106
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.services.roster_service._parse_display_name",
+      "line": 126
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.services.roster_service._parse_sis_login",
+      "line": 127
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.models.course.CourseRoster",
+      "line": 156,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_csv",
+      "callee": "backend.app.schemas.admin.RosterUploadResult",
+      "line": 190,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_rows",
+      "callee": "backend.app.models.course.CourseRoster",
+      "line": 239,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.roster_service.process_roster_rows",
+      "callee": "backend.app.schemas.admin.RosterUploadResult",
+      "line": 273,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.staff_service.process_staff_csv",
+      "callee": "backend.app.schemas.admin.StaffUploadResult",
+      "line": 49,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.staff_service.process_staff_csv",
+      "callee": "backend.app.schemas.admin.StaffUploadResult",
+      "line": 59,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.staff_service.process_staff_csv",
+      "callee": "backend.app.models.user.User",
+      "line": 116,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.staff_service.process_staff_csv",
+      "callee": "backend.app.models.course.UserCourseAccess",
+      "line": 139,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.services.staff_service.process_staff_csv",
+      "callee": "backend.app.schemas.admin.StaffUploadResult",
+      "line": 153,
+      "instantiates": true
+    },
+    {
+      "caller": "eval.compare_harness.__main__",
+      "callee": "eval.compare_harness.main",
+      "line": 305
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.load_json",
+      "line": 272
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.load_json",
+      "line": 273
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.resolve_runs",
+      "line": 275
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.login",
+      "line": 284
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.run_one",
+      "line": 291
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.summarize",
+      "line": 296
+    },
+    {
+      "caller": "eval.compare_harness.main",
+      "callee": "eval.compare_harness.write_markdown_report",
+      "line": 298
+    },
+    {
+      "caller": "eval.compare_harness.run_one",
+      "callee": "eval.compare_harness.retrieval_hit",
+      "line": 200
+    },
+    {
+      "caller": "scripts.seed_demo.__main__",
+      "callee": "scripts.seed_demo.main",
+      "line": 438
+    },
+    {
+      "caller": "scripts.seed_demo.main",
+      "callee": "scripts.seed_demo.login",
+      "line": 409
+    },
+    {
+      "caller": "scripts.seed_demo.main",
+      "callee": "scripts.seed_demo.seed_course",
+      "line": 416
+    },
+    {
+      "caller": "scripts.seed_demo.seed_course",
+      "callee": "scripts.seed_demo.create_course",
+      "line": 393
+    },
+    {
+      "caller": "scripts.seed_demo.seed_course",
+      "callee": "scripts.seed_demo.create_categories",
+      "line": 396
+    },
+    {
+      "caller": "scripts.seed_demo.seed_course",
+      "callee": "scripts.seed_demo.create_questions",
+      "line": 399
+    }
+  ],
+  "ambiguous": [
+    {
+      "where": "backend/app/routers/qa.py:187",
+      "call": "ai_backlog.try_reserve()",
+      "would_be": "backend.app.services.rag.backlog.AiBacklog.try_reserve",
+      "why": "method call on a module-level instance (backlog.py:79 ai_backlog = AiBacklog()); needs type inference. Excluded."
+    },
+    {
+      "where": "backend/app/routers/qa.py:204",
+      "call": "reservation.release()",
+      "would_be": "backend.app.services.rag.backlog.Reservation.release",
+      "why": "method call on a value returned by try_reserve. Excluded."
+    },
+    {
+      "where": "backend/app/routers/qa.py:197",
+      "call": "background_tasks.add_task(attempts.run_attempt, ...)",
+      "would_be": "backend.app.services.rag.attempts.run_attempt",
+      "why": "a reference handed to FastAPI to call after the response. The whole live-answer chain (run_attempt -> claim, _work -> pipeline.answer, finalize) is therefore not under POST /questions in this key."
+    },
+    {
+      "where": "backend/app/services/rag/attempts.py:76",
+      "call": "ai_backlog.bind(...)",
+      "would_be": "backend.app.services.rag.backlog.AiBacklog.bind",
+      "why": "method call on a module-level instance. Excluded."
+    },
+    {
+      "where": "backend/app/services/rag/ingestion.py:210, 236, 238",
+      "call": "queue.reserve / queue.cancel / queue.enqueue",
+      "would_be": "backend.app.services.rag.ingestion.IngestionQueue.reserve / .cancel / .enqueue",
+      "why": "method calls on a module-level instance (ingestion.py:531). Excluded."
+    },
+    {
+      "where": "backend/app/services/rag/ingestion.py:531",
+      "call": "IngestionQueue(execute_run, ...)",
+      "would_be": "backend.app.services.rag.ingestion.execute_run",
+      "why": "passed as a reference and run later by IngestionQueue._worker via self.execute(...). The run itself (chunking, embedding, Chroma writes) is not under any route in this key."
+    },
+    {
+      "where": "backend/app/services/rag/pipeline.py:429",
+      "call": "heavy_work.hold(...)",
+      "would_be": "backend.app.services.rag.limiter.PriorityLimiter.hold",
+      "why": "method call on a module-level instance (limiter.py:100); also an async context manager. Excluded."
+    },
+    {
+      "where": "backend/app/services/rag/status.py:63-65",
+      "call": "_probe(lambda: infinity.list_models(...)), _probe(lambda: chroma.heartbeat(...)), _probe(lambda: ollama.list_models(...))",
+      "would_be": "service_status -> clients.infinity.list_models / clients.chroma.heartbeat / clients.ollama.list_models",
+      "why": "the calls sit inside lambdas that _probe invokes. The _probe edges are listed; the three client calls are excluded because their caller is a lambda, not service_status."
+    },
+    {
+      "where": "backend/app/services/rag/net_safety.py:124",
+      "call": "(resolver or system_resolver)(host, port)",
+      "would_be": "backend.app.services.rag.net_safety.system_resolver",
+      "why": "callee is an expression. Excluded."
+    },
+    {
+      "where": "backend/app/services/rag/clients/ollama.py:90",
+      "call": "not_found(...)",
+      "would_be": "clients.ollama.OllamaError or clients.ollama.ModelNotPulled",
+      "why": "calls a class passed in as a parameter. Excluded."
+    },
+    {
+      "where": "backend/app/services/rag/clients/chroma.py:55, 130, 140",
+      "call": "_run(op, ...) -> coro_factory(client); op is a nested def calling QueryHit(...)",
+      "would_be": "clients.chroma.query.<locals>.op -> clients.chroma.QueryHit",
+      "why": "nested function invoked through a parameter; its qualname is not a dotted name. query -> _run is listed; op and its QueryHit call are excluded."
+    },
+    {
+      "where": "backend/app/services/rag/chunking.py:108-149",
+      "call": "extract_visible_text's nested flush() and walk()",
+      "would_be": "extract_visible_text -> walk @148, flush @149; walk -> _is_hidden @131, flush, walk; flush -> _collapse @110, Block @117",
+      "why": "nested functions (qualnames extract_visible_text.<locals>.walk/flush). Only extract_visible_text -> VisibleText @150 is listed."
+    },
+    {
+      "where": "backend/app/routers/auth.py:63, 176",
+      "call": "@limiter.limit(...)",
+      "would_be": "slowapi Limiter.limit (library)",
+      "why": "a decorator call on a repo-module instance of a library class; not an edge. The route is still detected because @router.post(...) is the outer decorator."
+    },
+    {
+      "where": "backend/app/services/rag/tokenization.py:142",
+      "call": "@functools.cache on load_tokenizer",
+      "would_be": "-",
+      "why": "the decorator wraps the function; callers are treated as calling load_tokenizer itself."
+    },
+    {
+      "where": "backend/app/main.py:25, 33-46, 76",
+      "call": "lifespan(), startup loops (attempts.sweeper_loop, keepwarm.keepwarm_loop), register_exception_handlers()",
+      "would_be": "-",
+      "why": "not entry points under the spec's definition (route, __main__, CLI), so not in this key even though they run in production."
+    },
+    {
+      "where": "super().__init__(...) in exception classes",
+      "call": "super().__init__",
+      "would_be": "parent __init__",
+      "why": "dynamic; excluded."
+    }
+  ],
+  "not_entry_points": "tests/ (pytest functions), backend/app/migrations/ (Alembic), backend/scripts/generate_keys.py (no __main__ guard), frontend/. No argparse, click or typer anywhere, so there are no CLI entries."
+}
