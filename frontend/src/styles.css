@@ -504,6 +504,189 @@ pre,
   margin-bottom: 14px;
 }
 
+/* ---- Screen 3: upload and processing ---- */
+
+.field-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+.course-select {
+  margin: 6px 0 14px;
+  max-width: 100%;
+}
+.field-error {
+  color: var(--weak-text);
+  font-size: 13.5px;
+  margin: -8px 0 14px;
+}
+.field-note {
+  margin: -8px 0 14px;
+}
+
+.file-drop {
+  position: relative;
+  transition: border-color 0.1s, background 0.1s;
+}
+.file-drop.compact {
+  padding: 16px;
+}
+/* The global input rule outranks .sr-only and would give the hidden picker full width + padding. */
+.file-drop > input.sr-only[type="file"] {
+  width: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+}
+.file-drop:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.file-drop.dragging {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.file-drop.invalid {
+  border-color: #e5a3a3;
+}
+.file-drop.disabled {
+  opacity: 0.6;
+}
+.file-drop-label {
+  display: block;
+  cursor: pointer;
+}
+.file-drop.disabled .file-drop-label {
+  cursor: not-allowed;
+}
+.file-drop-hint {
+  display: block;
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+.file-drop-selected {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.upload-progress {
+  margin: 4px 0 14px;
+}
+.upload-progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--brand);
+}
+.upload-error {
+  background: var(--weak-bg);
+  border: 1px solid #f3c4c4;
+  color: var(--weak-text);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-size: 13.5px;
+  margin-bottom: 14px;
+}
+.upload-error .muted {
+  margin-top: 6px;
+}
+
+.progress-steps {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 14px;
+}
+.progress-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+.step-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--notyet-bg);
+  color: var(--notyet-text);
+}
+.step-done .step-mark {
+  background: var(--strong-bg);
+  color: var(--strong-text);
+}
+.step-current .step-mark {
+  background: var(--brand);
+  color: #fff;
+}
+.step-todo {
+  color: var(--text-muted);
+}
+.step-todo b {
+  font-weight: 500;
+}
+.step-detail {
+  display: block;
+}
+
+.card-failed {
+  border-color: #f3c4c4;
+}
+
+.scrub-summary {
+  margin-bottom: 12px;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+th.num,
+td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+code.path {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.parse-errors {
+  list-style: none;
+  padding: 0;
+  margin-top: 10px;
+}
+.parse-errors li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.feature-intro {
+  margin-bottom: 12px;
+}
+.feature-list {
+  list-style: none;
+  padding: 0;
+}
+.feature-list .feat {
+  border-color: var(--border-soft);
+  overflow-wrap: anywhere;
+}
+.pending-name {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -542,5 +725,11 @@ pre,
   .chip {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .drop {
+    padding: 22px 14px;
+  }
+  .file-drop.compact {
+    padding: 14px;
   }
 }
