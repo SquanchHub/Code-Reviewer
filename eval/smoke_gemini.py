@@ -6,12 +6,13 @@ Refuses to run unless MODEL_PROVIDER is "gemini": it exists to spend a small, fi
 real calls on Vincent's project, never to run by accident on the mock or in CI. Credentials are
 ADC only (``gcloud auth application-default login``); no key file.
 
-What it does, stopping as soon as the budget is spent (every call counts, retries included):
-1. ingests the generated security fixture and runs the model stages for at most 2 features
-   (naming and questions),
-2. asks one interviewer question for the first feature,
-3. scores one answer to it.
-It prints what came back and how many calls were used. It writes nothing into the repo.
+What it does, for variety of calls within the cap, stopping wherever the budget runs out
+(every call counts, retries included):
+1. ingests the generated security fixture: feature naming on 2 features, then question
+   generation on 2 features (no small-repo second pass) - about 4 calls,
+2. one full scoring exchange on the first stored question: record_score, then the explanation
+   (a retry, if the first attempt fails its checks, also counts).
+It prints what came back and the calls used per stage. It writes nothing into the repo.
 """
 
 from __future__ import annotations
@@ -79,8 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     from sqlalchemy import select
 
     import fixture_repos
-    from app.ai import pipeline
-    from app.ai.interviewer import ask_question, score_answer
+    from app.ai import pipeline, questions
+    from app.ai.interviewer import score_answer
     from app.ai.provider import get_provider
     from app.ai.tools import utcnow
     from app.config import get_settings
@@ -95,43 +96,52 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     provider = Budgeted(inner, args.max_calls)
     run = Run(provider)
+    used: dict[str, int] = {}
     original = pipeline.run_model_stages
+    thresholds = (questions.MIN_QUESTIONS, questions.MIN_TYPES)
 
-    def capped(
-        db, repo_id, **kwargs
-    ):  # spend at most SMOKE_FEATURES features on ingestion
+    def capped(db, repo_id, **kwargs):
+        # Naming on SMOKE_FEATURES features, then questions on SMOKE_FEATURES features. The
+        # small-repo second pass is switched off: it would repeat a request kind already seen.
         return original(db, repo_id, provider=provider, max_features=SMOKE_FEATURES)
 
     fixture_repos.run_model_stages = capped
+    questions.MIN_QUESTIONS, questions.MIN_TYPES = 0, 0
     try:
         repo = run.repo("security_repo")
+        used["naming + questions"] = provider.calls
         features = run.db.scalars(
             select(Feature).where(Feature.repo_id == repo.id)
         ).all()
         for f in features:
             print(f"feature {f.id}: {f.name or 'pending'} | {f.summary or ''}")
-        questions = run.db.scalars(
-            select(Question).where(Question.repo_id == repo.id)
+        stored = run.db.scalars(
+            select(Question).where(Question.repo_id == repo.id).order_by(Question.id)
         ).all()
-        print(f"{len(questions)} verified questions stored")
-        for q in questions[:4]:
+        print(f"{len(stored)} verified questions stored")
+        for q in stored[:4]:
             print(f"  [{q.type.value}] {q.text}")
+        if not stored:
+            print("no verified question to score; stopping")
+            return 1
 
+        # One full scoring exchange (record_score, then the explanation) on the first question.
+        question = stored[0]
         session = ReviewSession(repo_id=repo.id, user_id=repo.owner_id, time_budget_min=20,
-                                started_at=utcnow(), feature_id=features[0].id)  # fmt: skip
+                                started_at=utcnow(), current_question_id=question.id)  # fmt: skip
         run.db.add(session)
         run.db.flush()
-        question = ask_question(run.db, session, provider)
-        if question is None:
-            print("interviewer: no question")
-            return 1
-        print(f"interviewer asked: [{question.type.value}] {question.text}")
         answer = Answer(
             session_id=session.id, question_id=question.id, text=SMOKE_ANSWER
         )
         run.db.add(answer)
         run.db.flush()
-        score_answer(run.db, session, answer, question, provider)
+        before = provider.calls
+        print(f"scoring an answer to: {question.text}")
+        try:
+            score_answer(run.db, session, answer, question, provider)
+        finally:
+            used["scoring"] = provider.calls - before
         band = answer.band.value if answer.band else "not scored"
         print(f"scored: {band} | quote: {answer.evidence_quote!r}")
         print(f"explanation: {answer.explanation}")
@@ -139,7 +149,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"stopped: {exc}")
     finally:
         fixture_repos.run_model_stages = original
-        print(f"model calls used: {provider.calls}/{args.max_calls}")
+        questions.MIN_QUESTIONS, questions.MIN_TYPES = thresholds
+        stages = ", ".join(f"{k} {v}" for k, v in used.items())
+        print(f"model calls used: {provider.calls}/{args.max_calls} ({stages})")
         print(f"requests logged to {get_settings().MODEL_LOG_PATH}")
     return 0
 

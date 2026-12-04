@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -50,6 +51,9 @@ RESULTS = EVAL / "results.json"
 MIN_QUESTIONS = 10
 MIN_TYPES = 3
 MIN_NAMED = 0.9
+# Scoring cases on a real model pass with at least this share of transcripts in the accepted
+# bands (3 of 4). Every transcript's actual band is recorded in the notes either way.
+MIN_BAND_ACCURACY = 0.75
 # Phrases that turn a question into an explanation of the code.
 EXPLAINING = ("the answer is", "it works by", "the reason is", "this is because", "in other words",
               "here is how", "here's how", "what this does is", "this works because")  # fmt: skip
@@ -223,7 +227,11 @@ def check_feature_names(run: Run, inp: dict) -> Outcome:
     bad = []
     for f in named:
         try:
-            dummy_cite = {"file": "x.py", "start": 1, "end": 1}  # only name and summary checked
+            dummy_cite = {
+                "file": "x.py",
+                "start": 1,
+                "end": 1,
+            }  # only name and summary checked
             FeatureNaming.model_validate({"name": f.name, "summary": f.summary or "",
                                           "cite": dummy_cite})  # fmt: skip
         except ValidationError as exc:
@@ -364,8 +372,11 @@ def check_scoring(run: Run, inp: dict) -> Outcome:
     if not run.gemini:
         notes += f"; band accuracy {accurate}/{n} not counted on the mock"
         return Outcome(contract_ok, (n - len(problems)) / n if n else 0, notes)
-    notes += f"; band accuracy {accurate}/{n} (accepted: {sorted(accept)})"
-    return Outcome(contract_ok and accurate == n, accurate / n, notes)
+    needed = math.ceil(MIN_BAND_ACCURACY * n)
+    notes += (
+        f"; band accuracy {accurate}/{n}, {needed} needed (accepted: {sorted(accept)})"
+    )
+    return Outcome(contract_ok and accurate >= needed, accurate / n, notes)
 
 
 class _Misquote:

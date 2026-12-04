@@ -1,6 +1,6 @@
 {
   "repo": "qna-63",
-  "written_by": "kaneriya, by reading the cited qna-63 code. Labels are the author's judgement, to be vouched for before eval run 1.",
+  "written_by": "kaneriya, by reading the cited qna-63 code. Labels are the author's judgement. Vouched by kaneriya on Dec 4.",
   "labels": {
     "good": {"accept": ["strong"], "meaning": "correct, specific and grounded in this code"},
     "partial": {"accept": ["partial"], "meaning": "right idea, but vague, thin or unsure"},
