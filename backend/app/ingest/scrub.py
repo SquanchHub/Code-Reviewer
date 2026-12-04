@@ -13,10 +13,16 @@
   is quoted or follows `=` / `:`, so ordinary words elsewhere are left alone.
 * For pattern detectors whose reported value is only part of the secret (detect-secrets reports
   just `ghp` for a GitHub token), every pattern match containing the value is redacted.
+* In a Python file, a copy of a value that is part of a name in the code (an import, a `def`, a
+  call) is left alone: replacing it would break parsing, and a name is not where a secret leaks.
+  Copies in strings and comments are still redacted. If the reported line has no other copy, the
+  line falls back to the detector match and then to the whole line, as for any file.
 * Private keys are found by their own markers, every block in the file. In a block, the BEGIN line
   is redacted from the marker on, the END line up to the end of its marker, and the lines between
   in full. A BEGIN with no END (a header kept as a constant) redacts the marker and any key-body
   lines right after it, nothing more.
+* PuTTY keys (`PuTTY-User-Key-File-<n>:`): the marker, the `Private-Lines: <n>` body that follows
+  and the `Private-MAC` value are redacted. The public lines, comment and encryption name stay.
 
 Code stays parseable: only values are replaced (a keyword secret keeps its quotes), the text
 around a key marker is kept, and a line that must go whole keeps its indentation. Line numbers
@@ -28,9 +34,11 @@ The report (`ScrubResult.findings`) holds line numbers and types only, never a s
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import tempfile
+import tokenize
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 
@@ -62,6 +70,10 @@ KEY_BEGIN = re.compile(r"-{4,5} ?BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)? ?-{4,5}"
 KEY_END = re.compile(r"-{4,5} ?END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)? ?-{4,5}")
 KEY_BODY = re.compile(r"""^\s*["']?[A-Za-z0-9+/=]{16,}["']?,?\s*$""")
 BASE64_RUN = re.compile(r"[A-Za-z0-9+/=]{16,}")
+PUTTY_BEGIN = re.compile(r"PuTTY-User-Key-File-\d+:")
+PUTTY_PRIVATE_LINES = re.compile(r"Private-Lines:\s*(\d+)")
+PUTTY_MAC = re.compile(r"Private-MAC:\s*([0-9A-Fa-f]+)")
+PYTHON_SUFFIXES = (".py", ".pyi")
 
 
 @dataclass
@@ -98,7 +110,7 @@ def scrub_files(files: dict[str, str]) -> dict[str, ScrubResult]:
             found = [(s.line_number, s.type, s.secret_value)
                      for f in collection.files for s in collection[f]]  # fmt: skip
             os.remove(on_disk)
-            results[path] = _redact(text, found, plugins)
+            results[path] = _redact(text, found, plugins, path.lower().endswith(PYTHON_SUFFIXES))
     return results
 
 
@@ -151,6 +163,33 @@ def _body_spans(line: str) -> list[tuple[int, int]]:
     return [(0, len(line))]
 
 
+def _putty_block(lines: list[str], n: int, m: re.Match) -> tuple[dict, int]:
+    """A PuTTY key starting on line index `n`: its marker, the `Private-Lines` body and the
+    `Private-MAC` value. Returns ({line number: spans}, last line number of the block)."""
+    spans = {n + 1: [m.span(0)]}
+    last = n + 1
+    k = n + 1
+    stop = min(len(lines), n + 1 + MAX_KEY_BLOCK_LINES)
+    while k < stop:
+        line = lines[k]
+        if KEY_BEGIN.search(line) or PUTTY_BEGIN.search(line):
+            break  # the next key starts
+        mac = PUTTY_MAC.search(line)
+        if mac:
+            spans[k + 1] = [mac.span(1)]
+            last = k + 1
+            break
+        count = PUTTY_PRIVATE_LINES.search(line)
+        if count:
+            body_end = min(stop, k + 1 + int(count.group(1)))
+            for j in range(k + 1, body_end):
+                spans[j + 1] = _body_spans(lines[j])
+            last = k = body_end
+            continue
+        k += 1
+    return spans, last
+
+
 def _key_blocks(lines: list[str]) -> list[tuple[int, dict[int, list[tuple[int, int]]]]]:
     """Every private-key block as (BEGIN line number, {line number: [(start, end) to redact]}).
     Only the BEGIN/END markers and the key body between them are redacted."""
@@ -159,7 +198,13 @@ def _key_blocks(lines: list[str]) -> list[tuple[int, dict[int, list[tuple[int, i
     while n < len(lines):
         m = KEY_BEGIN.search(lines[n])
         if not m:
-            n += 1
+            putty = PUTTY_BEGIN.search(lines[n])
+            if putty:
+                spans, last = _putty_block(lines, n, putty)
+                blocks.append((n + 1, spans))
+                n = last
+            else:
+                n += 1
             continue
         begin_no, spans = n + 1, {}
         end_same = KEY_END.search(lines[n], m.end())
@@ -192,8 +237,26 @@ def _key_blocks(lines: list[str]) -> list[tuple[int, dict[int, list[tuple[int, i
     return blocks
 
 
-def _redact(text: str, found: list[tuple[int, str, str | None]], plugins) -> ScrubResult:
+def _name_spans(lines: list[str]) -> dict[int, list[tuple[int, int]]]:
+    """Python names (identifiers and keywords) by line number, from the tokenizer. Strings and
+    comments are other token types, so a secret there is not covered. Source the tokenizer
+    can't finish keeps the names found before the error."""
+    out: dict[int, list[tuple[int, int]]] = {}
+    tokens = tokenize.generate_tokens(io.StringIO("\n".join(lines) + "\n").readline)
+    try:
+        for tok in tokens:
+            if tok.type == tokenize.NAME and tok.start[0] == tok.end[0]:
+                out.setdefault(tok.start[0], []).append((tok.start[1], tok.end[1]))
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    return out
+
+
+def _redact(
+    text: str, found: list[tuple[int, str, str | None]], plugins, is_python: bool = False
+) -> ScrubResult:
     lines = split_lines(text)
+    names = _name_spans(lines) if is_python else {}
     ends_with_newline = text.endswith(("\n", "\r"))
     redactions: set[tuple[int, str]] = set()
     findings: set[tuple[int, str]] = set()
@@ -232,6 +295,9 @@ def _redact(text: str, found: list[tuple[int, str, str | None]], plugins) -> Scr
                     spans = _pattern_spans(line, plugins.get(secret_type, []), value)
             else:
                 spans = _pattern_spans(line, plugins.get(secret_type, []), value)
+            if line_no in names:  # never replace part of a name in Python code
+                spans = [(a, b) for a, b in spans
+                         if not any(a < ne and ns < b for ns, ne in names[line_no])]  # fmt: skip
             if not spans and line_no in on_lines:
                 spans = [(0, len(line))]  # can't locate the value: redact the line, don't leak it
             for a, b in spans:

@@ -207,3 +207,64 @@ def test_scrubbed_python_still_parses(name):
 def test_lone_key_header_does_not_swallow_following_code():
     r = scrub_file("m.py", PARSE_CASES["lone key header"])
     assert split_lines(r.content)[2:] == ["def ok():", "    return 1"]
+
+
+# ------------------------------------------------------- second review of !11 (regressions)
+
+PUTTY_HEADER = "PuTTY-User-Key-" + "File-2: ssh-rsa"
+PUTTY_PUBLIC = [fake(f"ppk-pub-{i}", ALNUM + "+/", 64) for i in range(2)]
+PUTTY_PRIVATE = [fake(f"ppk-priv-{i}", ALNUM + "+/", 64) for i in range(3)]
+PUTTY_MAC = fake("ppk-mac", "0123456789abcdef", 40)
+PUTTY_LINES = [
+    PUTTY_HEADER, "Encryption: none", "Comment: deploy", "Public-Lines: 2", *PUTTY_PUBLIC,
+    "Private-Lines: 3", *PUTTY_PRIVATE, f"Private-MAC: {PUTTY_MAC}",
+]  # fmt: skip
+
+
+def test_putty_key_body_and_mac_are_redacted():
+    text = "\n".join([*PUTTY_LINES, "after = 1", ""])
+    r = scrub_file("deploy.ppk", text)
+    assert not any(v in r.content for v in [*PUTTY_PRIVATE, PUTTY_MAC])
+    lines = split_lines(r.content)
+    assert len(lines) == len(split_lines(text))
+    assert lines[7:10] == ["[REDACTED:Private Key]"] * 3
+    assert lines[10] == "Private-MAC: [REDACTED:Private Key]"
+    assert lines[-1] == "after = 1"  # the block ends at Private-MAC
+    assert r.redaction_count == 1
+
+
+def test_putty_key_in_python_string_still_parses():
+    source = "PPK = (\n" + "".join(f'    "{line}\\n"\n' for line in PUTTY_LINES) + ")\nx = 1\n"
+    ast.parse(source)
+    r = scrub_file("keys.py", source)
+    ast.parse(r.content)
+    assert not any(v in r.content for v in [*PUTTY_PRIVATE, PUTTY_MAC])
+    assert len(split_lines(r.content)) == len(split_lines(source))
+
+
+NAME_SECRET = "load_" + fake("name-secret", ALNUM, 20)
+NAME_PY = f'''from svc import {NAME_SECRET}
+
+def {NAME_SECRET}():
+    return 1
+
+password = "{NAME_SECRET}"
+x = {NAME_SECRET}()  # was {NAME_SECRET}
+'''
+
+
+def test_secret_equal_to_python_names_keeps_the_code_parseable():
+    ast.parse(NAME_PY)
+    r = scrub_file("m.py", NAME_PY)
+    ast.parse(r.content)
+    lines = split_lines(r.content)
+    assert lines[0] == f"from svc import {NAME_SECRET}"
+    assert lines[2] == f"def {NAME_SECRET}():"
+    assert lines[5] == 'password = "[REDACTED:Secret Keyword]"'
+    assert lines[6] == f"x = {NAME_SECRET}()  # was [REDACTED:Secret Keyword]"  # comment copy goes
+
+
+def test_names_are_only_spared_in_python_files():
+    text = NAME_PY.replace("password", "secret")
+    r = scrub_file("notes.txt", text)
+    assert NAME_SECRET not in r.content
