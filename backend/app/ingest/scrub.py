@@ -23,6 +23,8 @@
   lines right after it, nothing more.
 * PuTTY keys (`PuTTY-User-Key-File-<n>:`): the marker, the `Private-Lines: <n>` body that follows
   and the `Private-MAC` value are redacted. The public lines, comment and encryption name stay.
+  The key's lines may also be escaped newlines (`\\n`) inside one string, as in a Python or JSON
+  value kept on a single line.
 
 Code stays parseable: only values are replaced (a keyword secret keeps its quotes), the text
 around a key marker is kept, and a line that must go whole keeps its indentation. Line numbers
@@ -73,6 +75,7 @@ BASE64_RUN = re.compile(r"[A-Za-z0-9+/=]{16,}")
 PUTTY_BEGIN = re.compile(r"PuTTY-User-Key-File-\d+:")
 PUTTY_PRIVATE_LINES = re.compile(r"Private-Lines:\s*(\d+)")
 PUTTY_MAC = re.compile(r"Private-MAC:\s*([0-9A-Fa-f]+)")
+ESCAPED_NEWLINE = re.compile(r"\\r\\n|\\n|\\r")
 PYTHON_SUFFIXES = (".py", ".pyi")
 
 
@@ -163,30 +166,55 @@ def _body_spans(line: str) -> list[tuple[int, int]]:
     return [(0, len(line))]
 
 
+def _segments(line: str, start: int = 0) -> list[tuple[int, int]]:
+    """`line[start:]` split at escaped newlines (`\\n`, `\\r\\n`, `\\r` written in a string), so a
+    key kept on one line as a single string reads like the key's own lines."""
+    out, pos = [], start
+    for m in ESCAPED_NEWLINE.finditer(line, start):
+        out.append((pos, m.start()))
+        pos = m.end()
+    out.append((pos, len(line)))
+    return out
+
+
+def _segment_body_spans(line: str, a: int, b: int) -> list[tuple[int, int]]:
+    """A key-body segment: only its base64 runs when it holds quotes (or is part of a longer line),
+    otherwise all of it."""
+    part = line[a:b]
+    if (a, b) != (0, len(line)) or '"' in part or "'" in part:
+        runs = [(a + x, a + y) for x, y in (m.span(0) for m in BASE64_RUN.finditer(part))]
+        return runs or [(a, b)]
+    return [(a, b)]
+
+
 def _putty_block(lines: list[str], n: int, m: re.Match) -> tuple[dict, int]:
     """A PuTTY key starting on line index `n`: its marker, the `Private-Lines` body and the
-    `Private-MAC` value. Returns ({line number: spans}, last line number of the block)."""
-    spans = {n + 1: [m.span(0)]}
+    `Private-MAC` value. The key's lines may be real lines, escaped newlines inside one string,
+    or both. Returns ({line number: spans}, last line number of the block)."""
+    spans: dict[int, list[tuple[int, int]]] = {n + 1: [m.span(0)]}
     last = n + 1
-    k = n + 1
-    stop = min(len(lines), n + 1 + MAX_KEY_BLOCK_LINES)
-    while k < stop:
+    body_left = 0
+    for k in range(n, min(len(lines), n + 1 + MAX_KEY_BLOCK_LINES)):
         line = lines[k]
-        if KEY_BEGIN.search(line) or PUTTY_BEGIN.search(line):
-            break  # the next key starts
-        mac = PUTTY_MAC.search(line)
-        if mac:
-            spans[k + 1] = [mac.span(1)]
-            last = k + 1
-            break
-        count = PUTTY_PRIVATE_LINES.search(line)
-        if count:
-            body_end = min(stop, k + 1 + int(count.group(1)))
-            for j in range(k + 1, body_end):
-                spans[j + 1] = _body_spans(lines[j])
-            last = k = body_end
-            continue
-        k += 1
+        for a, b in _segments(line, m.end() if k == n else 0):
+            part = line[a:b]
+            if not any(c.isalnum() for c in part):
+                continue  # a closing quote or comma after an escaped newline is not a key line
+            if body_left:
+                spans.setdefault(k + 1, []).extend(_segment_body_spans(line, a, b))
+                body_left -= 1
+                last = k + 1
+                continue
+            if KEY_BEGIN.search(part) or PUTTY_BEGIN.search(part):
+                return spans, last  # the next key starts
+            mac = PUTTY_MAC.search(part)
+            if mac:
+                spans.setdefault(k + 1, []).append((a + mac.start(1), a + mac.end(1)))
+                return spans, k + 1
+            count = PUTTY_PRIVATE_LINES.search(part)
+            if count:
+                body_left = int(count.group(1))
+                last = k + 1
     return spans, last
 
 

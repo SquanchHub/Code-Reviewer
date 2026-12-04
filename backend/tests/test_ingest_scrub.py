@@ -3,6 +3,7 @@ test time from fragments and SHA-256 output, so no secret-shaped literal is comm
 
 import ast
 import hashlib
+import json
 import string
 
 import pytest
@@ -268,3 +269,29 @@ def test_names_are_only_spared_in_python_files():
     text = NAME_PY.replace("password", "secret")
     r = scrub_file("notes.txt", text)
     assert NAME_SECRET not in r.content
+
+
+# -------------------------------------------------------- third review of !11 (PuTTY, one line)
+
+PUTTY_ONE_LINE = "\\n".join(PUTTY_LINES) + "\\n"  # escaped newlines, as written in source
+
+
+def test_putty_key_in_single_line_python_string_is_redacted():
+    source = f'PPK = "{PUTTY_ONE_LINE}"\nx = 1\n'
+    ast.parse(source)
+    r = scrub_file("keys.py", source)
+    ast.parse(r.content)
+    assert not any(v in r.content for v in [*PUTTY_PRIVATE, PUTTY_MAC])
+    assert all(v in r.content for v in PUTTY_PUBLIC)  # the public key is not a secret
+    assert "Private-MAC: [REDACTED:Private Key]" in r.content
+    assert split_lines(r.content)[1] == "x = 1"
+    assert r.redaction_count == 1
+
+
+def test_putty_key_in_single_line_json_value_is_redacted():
+    text = json.dumps({"name": "deploy", "key": "\n".join(PUTTY_LINES) + "\n"}) + "\n"
+    r = scrub_file("deploy.json", text)
+    data = json.loads(r.content)
+    assert data["name"] == "deploy"
+    assert not any(v in r.content for v in [*PUTTY_PRIVATE, PUTTY_MAC])
+    assert len(split_lines(r.content)) == len(split_lines(text))
