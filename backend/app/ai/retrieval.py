@@ -21,15 +21,16 @@ from sqlalchemy.orm import Session
 from app.graph.citations import split_lines
 from app.models import EntryKind, RepoFile, Symbol
 
-# Shortest comment worth checking for echoes. Shorter ones (lint and type markers) match too much.
-MIN_COMMENT_CHARS = 12
+# Shortest comment, docstring line or spec line worth checking for echoes. Shorter ones (lint and
+# type markers, one-word lines) match too much.
+MIN_ECHO_CHARS = 12
 
 
 @dataclass
 class _Text:
     path: str
     lines: list[str]
-    comments: dict[int, str] | None = None  # filled on first use
+    quoted: dict[int, list[str]] | None = None  # comments and docstring lines, on first use
 
 
 class FileTexts:
@@ -64,18 +65,17 @@ class FileTexts:
         lines = self.lines(sym.file_id, sym.start_line, end)
         return None if lines is None else "\n".join(lines)
 
-    def comments_in(self, file_id: int, start: int, end: int) -> set[str]:
-        """Normalized comment texts on lines start..end (see ``normalize``)."""
+    def quoted_text_in(self, file_id: int, start: int, end: int) -> set[str]:
+        """Normalized comment and docstring text on lines start..end (see ``normalize``), each
+        at least ``MIN_ECHO_CHARS`` long: text a stored question must not repeat."""
         text = self._files.get(file_id)
         if text is None:
             return set()
-        if text.comments is None:
-            text.comments = _comments_by_line(text.lines)
+        if text.quoted is None:
+            text.quoted = _quoted_by_line(text.lines)
         found = set()
         for n in range(start, end + 1):
-            body = text.comments.get(n)
-            if body and len(body) >= MIN_COMMENT_CHARS:
-                found.add(body)
+            found.update(t for t in text.quoted.get(n, ()) if len(t) >= MIN_ECHO_CHARS)
         return found
 
 
@@ -84,27 +84,54 @@ def normalize(text: str) -> str:
     return " ".join(re.split(r"[^a-z0-9]+", text.lower())).strip()
 
 
-def echoes_comment(question_text: str, comments: set[str]) -> bool:
-    """True if the question repeats one of the given (normalized) comments."""
+def spec_lines(spec: str | None) -> set[str]:
+    """Normalized lines of the assignment spec, each at least ``MIN_ECHO_CHARS`` long."""
+    if not spec:
+        return set()
+    return {n for line in spec.splitlines() if len(n := normalize(line)) >= MIN_ECHO_CHARS}
+
+
+def echoes_repo_text(question_text: str, quoted: set[str]) -> bool:
+    """True if the question repeats one of the given (normalized) comments, docstring lines or
+    spec lines."""
     q = f" {normalize(question_text)} "
-    return any(f" {c} " in q for c in comments)
+    return any(f" {c} " in q for c in quoted)
 
 
-def _comments_by_line(lines: list[str]) -> dict[int, str]:
-    """Normalized comment text per line. Python tokens when the file tokenizes, else a scan
-    for ``#`` that ignores quoting (good enough for an echo check; graph files are Python)."""
-    found: dict[int, str] = {}
+# A statement that is only a string literal (a docstring, or a bare string used as one) follows
+# one of these tokens.
+_STATEMENT_START = {tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING}
+_STRING_QUOTES = re.compile(r"^[rRbBuU]*(\"\"\"|'''|\"|')|(\"\"\"|'''|\"|')$")
+
+
+def _quoted_by_line(lines: list[str]) -> dict[int, list[str]]:
+    """Normalized comment and docstring text per line. Python tokens when the file tokenizes,
+    else a scan for ``#`` that ignores quoting (good enough for an echo check; graph files are
+    Python). A multi-line docstring gives one entry per line it spans."""
+    found: dict[int, list[str]] = {}
+
+    def add(line_no: int, raw: str) -> None:
+        if body := normalize(raw):
+            found.setdefault(line_no, []).append(body)
+
     try:
         source = io.StringIO("\n".join(lines) + "\n")
+        prev = tokenize.ENCODING
         for tok in tokenize.generate_tokens(source.readline):
             if tok.type == tokenize.COMMENT:
-                found[tok.start[0]] = normalize(tok.string.lstrip("#"))
+                add(tok.start[0], tok.string.lstrip("#"))
+            elif tok.type == tokenize.STRING and prev in _STATEMENT_START:
+                body = _STRING_QUOTES.sub("", tok.string)
+                for i, part in enumerate(body.split("\n")):
+                    add(tok.start[0] + i, part)
+            if tok.type not in (tokenize.NL, tokenize.COMMENT):
+                prev = tok.type
     except (tokenize.TokenError, SyntaxError):
         found = {}
         for n, line in enumerate(lines, 1):
             if "#" in line:
-                found[n] = normalize(line.split("#", 1)[1])
-    return {n: c for n, c in found.items() if c}
+                add(n, line.split("#", 1)[1])
+    return found
 
 
 # --- entry-point labels ----------------------------------------------------------------------

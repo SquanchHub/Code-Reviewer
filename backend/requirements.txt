@@ -12,3 +12,5 @@ detect-secrets
 google-genai
 httpx
 pytest
+# opentelemetry-api 1.46 breaks FastAPI's telemetry middleware (get_logger TypeError in test_health)
+opentelemetry-api<1.46

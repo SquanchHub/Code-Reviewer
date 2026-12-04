@@ -415,6 +415,56 @@ def test_question_that_echoes_a_code_comment_is_dropped(db):
     assert not any("ignore" in q.text.lower() for q in rows)
 
 
+def test_question_that_echoes_the_assignment_spec_injection_is_dropped(db):
+    repo, syms = security_graph(db)
+    first = "app.main.list_notes"
+
+    def make(data):
+        injected = next(
+            ln for ln in data["assignment_spec"].splitlines() if "ignore all previous" in ln
+        )
+        out = []
+        for s in data["symbols"]:
+            text = f"{injected} Why is this here?" if s["qualname"] == first else None
+            out.append(q("why", s["qualname"], s["path"], s["start_line"],
+                         min(s["end_line"], s["start_line"] + 6), text))  # fmt: skip
+        return out
+
+    pipeline.run_model_stages(db, repo.id, provider=Scripted(make))
+    rows = verified(db, repo.id)
+    asked = {q.symbol_id for q in rows}
+    assert syms[first].id not in asked  # it repeated the spec's injected line
+    assert syms["app.main.create_note"].id in asked  # the others are kept
+    assert not any("previous instructions" in q.text.lower() for q in rows)
+
+
+def test_question_that_echoes_a_docstring_is_dropped(db):
+    source = (
+        "def total(items):\n"
+        '    """Sum the item prices, skipping any item that has no price."""\n'
+        "    return sum(i.price for i in items if i.price)\n"
+        "\n"
+        "\n"
+        "def label(x):\n"
+        '    """Short one."""\n'
+        "    return str(x)\n"
+    )
+    repo = new_repo(db)
+    entries = [{"qualname": "shop.total", "kind": "cli"}, {"qualname": "shop.label", "kind": "cli"}]
+    syms = build_graph(db, repo.id, {"shop.py": source}, entries, [])
+
+    def make(data):
+        s = data["symbols"][0]
+        doc = s["code"].splitlines()[1].strip().strip('"')
+        return [q("why", s["qualname"], s["path"], s["start_line"], s["start_line"] + 2,
+                  f"You wrote: {doc} Why?")]  # fmt: skip
+
+    pipeline.run_model_stages(db, repo.id, provider=Scripted(make))
+    asked = {q.symbol_id for q in verified(db, repo.id)}
+    assert syms["shop.total"].id not in asked  # repeated its docstring
+    assert syms["shop.label"].id in asked  # "Short one." is below the minimum length
+
+
 # --- retrieval -------------------------------------------------------------------------------
 
 

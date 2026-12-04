@@ -13,7 +13,8 @@ Grounding (one ``QuestionBatch`` call per feature)
 Acceptance (citation or silence)
     A question is stored, as ``verified = true``, only if its symbol is a target of that
     batch, its cite is in that symbol's file, ``verify_citation`` passes, it does not repeat a
-    comment from the code it was given, and its (symbol, type) pair is new. Anything else is
+    comment or docstring line from the code it was given or a line of the assignment spec, and
+    its (symbol, type) pair is new. Anything else is
     dropped and never stored.
 
 Small repos
@@ -38,7 +39,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.prompts import messages_for
 from app.ai.provider import ModelError, ModelProvider
-from app.ai.retrieval import FileTexts, echoes_comment
+from app.ai.retrieval import FileTexts, echoes_repo_text, spec_lines
 from app.ai.schemas import GeneratedQuestion, QuestionBatch
 from app.graph.citations import verify_citation
 from app.models import (
@@ -221,14 +222,14 @@ def _ask(
 
     symbols_data, neighbour_data = [], []
     by_qualname: dict[str, Symbol] = {}
-    comments: set[str] = set()
+    quoted: set[str] = spec_lines(spec)
     for target in batch.targets:
         code = texts.code(target, MAX_SYMBOL_LINES)
         if code is None:
             continue
         by_qualname[target.qualname] = target
         shown_end = min(target.end_line, target.start_line + MAX_SYMBOL_LINES - 1)
-        comments |= texts.comments_in(target.file_id, target.start_line, shown_end)
+        quoted |= texts.quoted_text_in(target.file_id, target.start_line, shown_end)
         symbols_data.append({
             "qualname": target.qualname,
             "path": texts.path(target.file_id),
@@ -241,7 +242,7 @@ def _ask(
             if n_code is None:
                 continue
             shown_end = min(sym.end_line, sym.start_line + MAX_NEIGHBOUR_LINES - 1)
-            comments |= texts.comments_in(sym.file_id, sym.start_line, shown_end)
+            quoted |= texts.quoted_text_in(sym.file_id, sym.start_line, shown_end)
             neighbour_data.append({
                 "qualname": sym.qualname,
                 "relation": rel,
@@ -271,7 +272,7 @@ def _ask(
     }
     rows = []
     for q in result.questions:
-        sym = _accept(db, repo_id, q, by_qualname, texts, comments)
+        sym = _accept(db, repo_id, q, by_qualname, texts, quoted)
         if sym is None:
             continue
         pair = (sym.id, QuestionType(q.type.value))
@@ -304,7 +305,7 @@ def _accept(
     q: GeneratedQuestion,
     by_qualname: dict[str, Symbol],
     texts: FileTexts,
-    comments: set[str],
+    quoted: set[str],
 ) -> Symbol | None:
     """The target the question is about, if it passes every check; None to drop it."""
     sym = by_qualname.get(q.symbol)
@@ -317,7 +318,7 @@ def _accept(
     if not verify_citation(db, repo_id, q.cite.file, q.cite.start, q.cite.end, q.symbol):
         log.debug("dropped question on %s: citation does not verify", q.symbol)
         return None
-    if echoes_comment(q.text, comments):
-        log.info("dropped question on %s: it repeats a comment from the code", q.symbol)
+    if echoes_repo_text(q.text, quoted):
+        log.info("dropped question on %s: it repeats a comment, docstring or spec line", q.symbol)
         return None
     return sym
