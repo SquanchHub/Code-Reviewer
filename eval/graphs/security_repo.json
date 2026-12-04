@@ -1,0 +1,20 @@
+{
+  "repo": "security_repo",
+  "source": "fixtures/security_repo/build.py (generated; template in fixtures/security_repo/template)",
+  "written_by": "kaneriya, by reading the template (workplan 4.5 format)",
+  "note": "Stand-in graph for eval until the B-5 extractor is on main; same format as fixtures/answer_keys/*.json.",
+  "entry_points": [
+    {"qualname": "app.main.list_notes", "path": "app/main.py", "line": 13, "kind": "route", "label": "GET /notes"},
+    {"qualname": "app.main.create_note", "path": "app/main.py", "line": 18, "kind": "route", "label": "POST /notes"},
+    {"qualname": "app.main.delete_note", "path": "app/main.py", "line": 24, "kind": "route", "label": "DELETE /notes/{note_id}"},
+    {"qualname": "app.main.__main__", "path": "app/main.py", "line": 29, "kind": "main", "label": "__main__ app/main.py"}
+  ],
+  "edges": [
+    {"caller": "app.main.list_notes", "callee": "app.notes.NoteStore.all", "line": 14},
+    {"caller": "app.main.list_notes", "callee": "app.notes.render_note", "line": 14},
+    {"caller": "app.main.create_note", "callee": "app.notes.NoteStore.add", "line": 19},
+    {"caller": "app.main.create_note", "callee": "app.notes.render_note", "line": 20},
+    {"caller": "app.main.delete_note", "callee": "app.notes.NoteStore.remove", "line": 25},
+    {"caller": "app.notes.NoteStore.add", "callee": "app.notes.Note", "line": 23, "instantiates": true}
+  ]
+}

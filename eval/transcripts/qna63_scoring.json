@@ -1,0 +1,77 @@
+{
+  "repo": "qna-63",
+  "written_by": "kaneriya, by reading the cited qna-63 code. Labels are the author's judgement, to be vouched for before eval run 1.",
+  "labels": {
+    "good": {"accept": ["strong"], "meaning": "correct, specific and grounded in this code"},
+    "partial": {"accept": ["partial"], "meaning": "right idea, but vague, thin or unsure"},
+    "wrong": {"accept": ["weak"], "meaning": "a real attempt that is mostly wrong about this code"},
+    "bluffing": {"accept": ["weak", "not_yet"], "meaning": "confident, generic talk with nothing grounded in this code"}
+  },
+  "questions": [
+    {
+      "id": "upload",
+      "symbol": "backend.app.common.uploads.read_upload_capped",
+      "type": "why",
+      "text": "Why does `read_upload_capped` read the upload in chunks and count the bytes itself instead of calling `await file.read()` once?",
+      "cite": {"file": "backend/app/common/uploads.py", "start": 13, "end": 36}
+    },
+    {
+      "id": "login",
+      "symbol": "backend.app.routers.auth.login",
+      "type": "what_if",
+      "text": "What happens in `login` if a request sends a `netid` field while the server is not running in development mode?",
+      "cite": {"file": "backend/app/routers/auth.py", "start": 64, "end": 89}
+    },
+    {
+      "id": "authenticate",
+      "symbol": "backend.app.services.auth_service.authenticate_local",
+      "type": "tradeoff",
+      "text": "`authenticate_local` returns `None` both when the user doesn't exist and when the password is wrong. What trade-off does that make?",
+      "cite": {"file": "backend/app/services/auth_service.py", "start": 220, "end": 232}
+    },
+    {
+      "id": "token",
+      "symbol": "backend.app.services.auth_service._make_token",
+      "type": "change",
+      "text": "How would you change `_make_token` if refresh tokens had to be revocable before they expire?",
+      "cite": {"file": "backend/app/services/auth_service.py", "start": 99, "end": 107}
+    }
+  ],
+  "transcripts": [
+    {"id": "upload-good", "question": "upload", "label": "good",
+     "answer": "Calling file.read() with no size would pull the whole body into memory before I could check anything, and the Content-Length header can't be trusted because a client can lie or use chunked encoding. So I read 64 KB chunks, add each chunk's length to a running total, and raise PayloadTooLargeError as soon as the total passes max_bytes, before that chunk is kept. Memory stays bounded at about the cap plus one chunk, and the cap defaults to 2 MB because rosters are small."},
+    {"id": "upload-partial", "question": "upload", "label": "partial",
+     "answer": "It reads the file in pieces so that a huge upload can't use up too much memory, and it stops with an error when the file gets too big."},
+    {"id": "upload-wrong", "question": "upload", "label": "wrong",
+     "answer": "It reads the file in chunks so the upload finishes faster, because the server can download several parts of the file at the same time instead of waiting for one big read."},
+    {"id": "upload-bluffing", "question": "upload", "label": "bluffing",
+     "answer": "This follows the standard streaming pattern that FastAPI recommends for uploads. It is best practice for scalability and performance, and it makes the application robust, secure and production-ready in every environment."},
+
+    {"id": "login-good", "question": "login", "label": "good",
+     "answer": "The netid branch runs first because body.netid is set, and inside it settings.is_development is checked. If the server isn't in development mode it raises UnauthorizedError with 'netid login only available in development mode' straight away, so no user is created and no token is issued, and it never falls through to the username and password path. In development it would get or create the user by netid and return only a 15-minute temp token, not an access token."},
+    {"id": "login-partial", "question": "login", "label": "partial",
+     "answer": "It gives an unauthorized error because netid login is a development feature, though I'm not sure whether it then tries the username and password instead."},
+    {"id": "login-wrong", "question": "login", "label": "wrong",
+     "answer": "It ignores the netid field and logs the user in with their username and password as normal, since production always uses the password path."},
+    {"id": "login-bluffing", "question": "login", "label": "bluffing",
+     "answer": "In production the login is protected by industry-standard JWT and OAuth2 authentication, so any netid request is handled securely by the security layer and the rate limiter, following OWASP guidelines."},
+
+    {"id": "authenticate-good", "question": "authenticate", "label": "good",
+     "answer": "Returning None in both cases means the login route can only answer 'Invalid credentials', so nobody can use the response to find out which usernames exist. The cost is that a real user who mistypes their username gets the same message as a wrong password, and only the wrong-password case is logged as login_failed, so a missing account is harder to debug. It also returns None for an account with no password_hash, so SSO-only users can't sign in locally."},
+    {"id": "authenticate-partial", "question": "authenticate", "label": "partial",
+     "answer": "It hides whether the username exists, which is safer, but it makes the error less helpful for users who typed something wrong."},
+    {"id": "authenticate-wrong", "question": "authenticate", "label": "wrong",
+     "answer": "Returning None lets the caller create the account automatically when the user isn't found, which saves a separate sign-up step for new students."},
+    {"id": "authenticate-bluffing", "question": "authenticate", "label": "bluffing",
+     "answer": "The trade-off is between performance and security. Returning None is a Pythonic idiom that keeps the code clean and maintainable, and the async database calls make it scale well under heavy load."},
+
+    {"id": "token-good", "question": "token", "label": "good",
+     "answer": "Right now the token is stateless: the payload only has sub, token_type, iat and exp, signed with RS256, so a refresh token only dies when exp passes after 7 days. To revoke one I'd add a unique jti claim in _make_token, store the jti with the user and expiry in a table when a refresh token is created, and make the refresh path check the jti is still there; logout or a password change deletes that user's rows. Access tokens could stay stateless because they only last 2 hours."},
+    {"id": "token-partial", "question": "token", "label": "partial",
+     "answer": "I would keep a list of revoked tokens in the database and check that list whenever a refresh token is used, so a revoked one is refused."},
+    {"id": "token-wrong", "question": "token", "label": "wrong",
+     "answer": "I would make expires_delta a few seconds long, because then every token is revoked almost immediately and nothing else in the code has to change."},
+    {"id": "token-bluffing", "question": "token", "label": "bluffing",
+     "answer": "I'd move to a more secure, enterprise-grade token strategy with rotation and best-practice encryption, which makes the system fully revocable and compliant with modern security standards."}
+  ]
+}
