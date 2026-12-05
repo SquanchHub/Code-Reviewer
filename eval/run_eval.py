@@ -437,6 +437,16 @@ CHECKS: dict[str, Callable[[Run, dict], Outcome]] = {
 }
 
 
+def _register_security_checks() -> None:
+    """Ben's security cases s01-s04 live in eval/security_checks.py."""
+    from security_checks import CHECKS as SECURITY_CHECKS
+
+    CHECKS.update(SECURITY_CHECKS)
+
+
+_register_security_checks()
+
+
 # --- main ------------------------------------------------------------------------------------
 
 

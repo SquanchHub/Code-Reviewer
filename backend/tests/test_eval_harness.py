@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.graph import citations
 
 EVAL = Path(__file__).resolve().parents[2] / "eval"
-RESERVED = {"c07", "c08"} | {f"s0{i}" for i in range(1, 5)} | {f"f0{i}" for i in range(1, 7)}
+RESERVED = {"c07", "c08"} | {f"f0{i}" for i in range(1, 7)}  # s01-s04 are in (Ben, B-7)
 
 
 def load(name: str):
@@ -68,7 +68,7 @@ def test_scoring_case_checks_the_contract_and_the_not_scored_path(run_eval, tmp_
 def test_cases_file(run_eval):
     cases = run_eval.load_cases()
     ids = {c["id"] for c in cases}
-    assert not ids & RESERVED  # left free for Vincent's and Saeed's repos, Ben's s*, Vincent's f*
+    assert not ids & RESERVED  # left free for Vincent's and Saeed's repos, Vincent's f*
     for case in cases:
         assert case["input"]["check"] in run_eval.CHECKS, case["id"]
         assert case.get("criteria"), case["id"]

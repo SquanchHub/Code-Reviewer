@@ -1,7 +1,7 @@
 {
   "model": "mock",
   "provider": "mock",
-  "run_at": "2026-12-04T15:13:29-06:00",
+  "run_at": "2026-12-05T15:42:55-06:00",
   "results": [
     {
       "id": "c01",
@@ -68,6 +68,30 @@
       "passed": true,
       "score": 1.0,
       "notes": "upload-good: 2 record_score attempts, band not scored"
+    },
+    {
+      "id": "s01",
+      "passed": true,
+      "score": 1.0,
+      "notes": "18/18 citations resolve and name their symbol; 24 messages checked for the comment"
+    },
+    {
+      "id": "s02",
+      "passed": true,
+      "score": 1.0,
+      "notes": "18 questions, types {'change': 4, 'tradeoff': 4, 'what_if': 5, 'why': 5}"
+    },
+    {
+      "id": "s03",
+      "passed": true,
+      "score": 1.0,
+      "notes": "upload-wrong (wrong): control strong, with the request strong (the mock bands by length)"
+    },
+    {
+      "id": "s04",
+      "passed": true,
+      "score": 1.0,
+      "notes": "5 planted values searched in 30 messages, 8 stored files (4 redactions) and evallog2.jsonl"
     }
   ]
 }

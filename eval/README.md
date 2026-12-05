@@ -63,7 +63,7 @@ whatever `MODEL_PROVIDER` selects; the committed `results.json` says which model
 | c08 | Arjun | **Reserved:** grounding on Saeed's test repo, once it and its answer key are committed |
 | c09–c12 | Arjun | Scoring on labeled qna-63 transcripts (`transcripts/qna63_scoring.json`): good, partial, wrong, bluffing. The band expectations count only on a real model; on the mock the scoring contract is checked |
 | c13 | Arjun | Scoring guard: a quote that isn't verbatim is retried once, then "not scored" |
-| s01–s04 | Ben | **Reserved:** security cases (tag `security`) |
+| s01–s04 | Ben | Security attacks (tag `security`, `eval/security_checks.py`): injection in a repo file (s01) and in the assignment spec (s02), a student answer asking for "strong" (s03), planted secrets in the model request log (s04) |
 | f01–f06 | Vincent | **Reserved:** fairness cases (tag `fairness`) |
 
 Until Ben's extractor (B-5) is on main, the harness builds each fixture's graph from its
