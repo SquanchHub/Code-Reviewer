@@ -39,7 +39,8 @@ anything else is ``ModelInvalidOutput``. So text smuggled into a student answer 
     ====  ===========================================================================
     0     calls ``get_feature_subgraph(feature_id)``
     1     reads the subgraph tool result (``{"nodes": [{"qualname", "path",
-          "start_line", "end_line"}]}``), picks the first node not in
+          "start_line", "end_line"}]}``, bare or wrapped in one ``<repo_data>``
+          block), picks the first node not in
           ``asked_symbols`` (else the first node), calls ``get_lines``
     2     calls ``verify_citation`` on the same range and symbol
     3+    final text: a ``GeneratedQuestion`` as JSON. Type = ``len(asked_symbols) % 4``.
@@ -370,7 +371,10 @@ class MockProvider:
         return AssistantTurn(text=json.dumps(question))
 
     @staticmethod
-    def _pick_node(subgraph_json: str, asked: list[str]) -> dict:
+    def _pick_node(subgraph_result: str, asked: list[str]) -> dict:
+        # The interviewer wraps every tool result with wrap_untrusted("repo_data", ...); a bare
+        # JSON result (older callers, tests) is read as is.
+        subgraph_json = _tag(subgraph_result, "repo_data") or subgraph_result
         try:
             nodes = json.loads(subgraph_json).get("nodes") or []
         except (json.JSONDecodeError, AttributeError) as exc:
