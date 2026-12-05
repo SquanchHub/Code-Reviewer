@@ -1,8 +1,11 @@
 """Safe reading of an uploaded repo zip (B-4, spec limits plus workplan F9).
 
 `read_zip(source)` returns the files in memory and never writes to disk, so a hostile path
-can't escape anywhere. It rejects the whole upload (raises `UnzipError`, which the worker
-stores as `repos.error.fatal`) when:
+can't escape anywhere. `check_zip(source)` makes the same checks that need only the central
+directory (everything below except the uncompressed total), for the upload endpoint.
+
+They reject the whole upload (raise `UnzipError`, which the worker stores as
+`repos.error.fatal` and the upload endpoint returns as a 400) when:
 
 * the zip itself is over 20 MB, or isn't a zip;
 * it holds more than 2,000 files (spec), or more than 10,000 entries of any kind, directories and
@@ -109,7 +112,7 @@ def _skipped(path: str) -> bool:
     return parts[0] == "__MACOSX" or parts[-1] == ".DS_Store" or ".git" in parts[:-1]
 
 
-def read_zip(source: str | os.PathLike | BinaryIO, limits: Limits = Limits()) -> list[ZipFileEntry]:
+def _open(source: str | os.PathLike | BinaryIO, limits: Limits) -> zipfile.ZipFile:
     size = _size(source)
     if size > limits.max_zip_bytes:
         raise UnzipError(
@@ -117,35 +120,51 @@ def read_zip(source: str | os.PathLike | BinaryIO, limits: Limits = Limits()) ->
             f"The zip is {size / MB:.1f} MB; the limit is {limits.max_zip_bytes / MB:.0f} MB.",
         )
     try:
-        zf = zipfile.ZipFile(source)
+        return zipfile.ZipFile(source)
     except CORRUPT as exc:
         raise _bad_zip() from exc
 
-    with zf:
-        entries = zf.infolist()
-        if len(entries) > limits.max_entries:  # directories and skipped entries count here too
-            raise UnzipError(
-                "too_many_entries",
-                f"The zip has more than {limits.max_entries:,} entries (files and folders). "
-                "Leave out folders such as node_modules, .venv or build output and try again.",
-            )
-        wanted: list[tuple[str, zipfile.ZipInfo]] = []
-        seen: set[str] = set()
-        for info in entries:
-            path = _check_name(info)  # checked even for skipped and directory entries
-            if info.is_dir() or not path or _skipped(path):
-                continue
-            if path in seen:
-                raise UnzipError("duplicate_path", f"The zip has two entries named {path[:200]}")
-            seen.add(path)
-            wanted.append((path, info))
-            if len(wanted) > limits.max_files:
-                raise UnzipError(
-                    "too_many_files",
-                    f"The zip has more than {limits.max_files:,} files. Leave out folders such "
-                    "as node_modules, .venv or build output and try again.",
-                )
 
+def _scan(zf: zipfile.ZipFile, limits: Limits) -> list[tuple[str, zipfile.ZipInfo]]:
+    """Every check that needs only the central directory; returns the files to read."""
+    entries = zf.infolist()
+    if len(entries) > limits.max_entries:  # directories and skipped entries count here too
+        raise UnzipError(
+            "too_many_entries",
+            f"The zip has more than {limits.max_entries:,} entries (files and folders). "
+            "Leave out folders such as node_modules, .venv or build output and try again.",
+        )
+    wanted: list[tuple[str, zipfile.ZipInfo]] = []
+    seen: set[str] = set()
+    for info in entries:
+        path = _check_name(info)  # checked even for skipped and directory entries
+        if info.is_dir() or not path or _skipped(path):
+            continue
+        if path in seen:
+            raise UnzipError("duplicate_path", f"The zip has two entries named {path[:200]}")
+        seen.add(path)
+        wanted.append((path, info))
+        if len(wanted) > limits.max_files:
+            raise UnzipError(
+                "too_many_files",
+                f"The zip has more than {limits.max_files:,} files. Leave out folders such "
+                "as node_modules, .venv or build output and try again.",
+            )
+    return wanted
+
+
+def check_zip(source: str | os.PathLike | BinaryIO, limits: Limits = Limits()) -> int:
+    """The checks `read_zip` makes before reading any entry: size, zip format, entry and file
+    counts, unsafe or duplicate names. Used at upload (B-3) so most bad zips are refused with
+    a message at once instead of failing later in the worker. Returns the number of files.
+    The uncompressed-size cap needs the entries' data, so only `read_zip` can check it."""
+    with _open(source, limits) as zf:
+        return len(_scan(zf, limits))
+
+
+def read_zip(source: str | os.PathLike | BinaryIO, limits: Limits = Limits()) -> list[ZipFileEntry]:
+    with _open(source, limits) as zf:
+        wanted = _scan(zf, limits)
         total = 0
         files: list[ZipFileEntry] = []
         for path, info in wanted:
