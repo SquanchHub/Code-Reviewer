@@ -5,6 +5,7 @@ import AppLayout from "./components/AppLayout.tsx";
 import AdminConsole from "./pages/AdminConsole.tsx";
 import InstructorView from "./pages/InstructorView.tsx";
 import MockReview from "./pages/MockReview.tsx";
+import PracticeSetup from "./pages/PracticeSetup.tsx";
 import ReadinessReport from "./pages/ReadinessReport.tsx";
 import Repos from "./pages/Repos.tsx";
 import SignIn from "./pages/SignIn.tsx";
@@ -21,6 +22,8 @@ export default function App() {
           <Route element={<RequireRole role="student" />}>
             <Route path="/repos" element={<Repos />} />
             <Route path="/upload" element={<UploadGraph />} />
+            <Route path="/repos/:repoId" element={<UploadGraph />} />
+            <Route path="/repos/:repoId/practice" element={<PracticeSetup />} />
             <Route path="/sessions/:sessionId" element={<MockReview />} />
             <Route path="/repos/:repoId/report" element={<ReadinessReport />} />
           </Route>

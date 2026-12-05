@@ -467,6 +467,55 @@ pre,
   margin-top: 14px;
 }
 
+/* ---- Screen 2: repositories ---- */
+
+.repo-list {
+  list-style: none;
+  padding: 0;
+}
+.repo-head {
+  min-width: 0;
+}
+.repo-head h2 {
+  overflow-wrap: anywhere;
+}
+.repo-name {
+  color: inherit;
+  text-decoration: none;
+}
+.repo-name:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.repo-bands-label {
+  margin: 12px 0 6px;
+}
+.repo-links,
+.repo-status {
+  margin-top: 12px;
+}
+.stale-warning {
+  background: var(--partial-bg);
+  color: var(--partial-text);
+  border: 1px solid #f1dcb0;
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---- Small screens ---- */
 
 @media (max-width: 720px) {
