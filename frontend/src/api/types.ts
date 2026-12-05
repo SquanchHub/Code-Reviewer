@@ -74,7 +74,7 @@ export interface RepoCreated {
   status: "queued";
 }
 
-/** `repos.error` (workplan F5). */
+/** `repos.error` (workplan F5). Null until the worker first writes it (a `queued` repo). */
 export interface RepoError {
   fatal: string | null;
   parse_errors: { path: string; message: string }[];
@@ -90,7 +90,7 @@ export interface RepoDetail {
   id: number;
   name: string;
   status: RepoStatus;
-  error: RepoError;
+  error: RepoError | null;
   file_count: number;
   scrub: ScrubEntry[];
 }
