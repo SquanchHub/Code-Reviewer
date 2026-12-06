@@ -112,6 +112,9 @@ def _parse_stage(db: Session, repo_id: int) -> None:
 def _fail(db: Session, repo_id: int, message: str) -> None:
     db.rollback()  # drop any half-written repo_files
     repo = db.get(m.Repo, repo_id)
+    if repo is None:  # deleted while it was being processed; nothing left to mark
+        log.warning("repo %s: gone before it could be marked failed", repo_id)
+        return
     repo.status = m.RepoStatus.failed
     repo.error = {"fatal": message, "parse_errors": []}
     db.commit()

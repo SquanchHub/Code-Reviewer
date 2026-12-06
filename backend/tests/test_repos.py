@@ -4,9 +4,11 @@ Auth and mastery come from TEST-ONLY fallbacks (tests/fallbacks.py) until V-2 an
 caller is named by an ``X-Test-User`` header, and ``app.mastery`` has no ``band_counts`` yet, so
 band counts are zeros. The security fixture is built at test time (F10)."""
 
+import asyncio
 import importlib
 import importlib.util
 import io
+import json
 import os
 import sys
 import zipfile
@@ -18,6 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.dialects import mysql
 
 from app import models as m
 from app.db import get_db
@@ -67,7 +70,7 @@ def world(db, tmp_path, monkeypatch):
 
     return SimpleNamespace(
         db=db, s1=s1, s2=s2, prof=prof, cs639=cs639, cs540=cs540, uploads=uploads,
-        client=TestClient(app),
+        client=TestClient(app), app=app,
     )  # fmt: skip
 
 
@@ -145,6 +148,85 @@ def test_size_also_checked_while_copying(world, monkeypatch):
     r = upload(world, os.urandom(5000))
     assert r.status_code == 413 and r.json()["code"] == "zip_too_large"
     assert repo_count(world.db) == 0 and leftover_files(world) == []
+
+
+class Chunked:
+    """A multipart body sent with chunked transfer (no Content-Length), as a client that
+    streams the upload would send it. ``sent`` counts the bytes the server pulled."""
+
+    def __init__(self, fields: dict[str, str], filename: str, data_size: int):
+        self.boundary = "vivaboundary"
+        head = "".join(
+            f'--{self.boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+            for k, v in fields.items()
+        )
+        head += (
+            f"--{self.boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        )
+        self.parts = [head.encode()]
+        self.data_size, self.sent = data_size, 0
+
+    def __iter__(self):
+        chunk = b"x" * MB
+        for part in self.parts:
+            self.sent += len(part)
+            yield part
+        for _ in range(self.data_size // MB):
+            self.sent += len(chunk)
+            yield chunk
+        tail = f"\r\n--{self.boundary}--\r\n".encode()
+        self.sent += len(tail)
+        yield tail
+
+    def post(self, w, path):
+        """POST straight to the ASGI app, one chunk per receive() call. (TestClient reads the
+        whole body before the app runs, so it can't show where the stream was cut off.)"""
+        chunks = iter(self)
+        sent: list[dict] = []
+        headers = {**as_(w.s1), "content-type": f"multipart/form-data; boundary={self.boundary}"}
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+            "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
+            "root_path": "", "server": ("test", 80), "client": ("test", 1),
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+            + [(b"transfer-encoding", b"chunked")],
+        }  # fmt: skip
+
+        async def receive():
+            chunk = next(chunks, None)
+            if chunk is None:
+                return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.request", "body": chunk, "more_body": True}
+
+        async def send(message):
+            sent.append(message)
+
+        asyncio.run(w.app(scope, receive, send))
+        status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+        body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+        return SimpleNamespace(
+            status_code=status, text=body.decode(), json=lambda: json.loads(body)
+        )
+
+
+def test_chunked_upload_over_20_mb_stops_at_the_limit(world):
+    body = Chunked({"course_id": str(world.cs639.id)}, "big.zip", 40 * MB)
+    r = body.post(world, "/api/repos")
+    assert r.status_code == 413, r.text
+    assert r.json()["code"] == "zip_too_large" and "20 MB" in r.json()["detail"]
+    # The stream was cut off near the limit, not read to the end and spooled first.
+    assert body.sent < 22 * MB
+    assert repo_count(world.db) == 0 and leftover_files(world) == []
+
+
+def test_chunked_upload_under_the_limit_still_works(world):
+    body = Chunked({"course_id": str(world.cs639.id)}, "p3.zip", 0)
+    body.parts.append(SMALL_ZIP)
+    r = body.post(world, "/api/repos")
+    assert r.status_code == 202, r.text
+    assert repo_count(world.db) == 1
 
 
 def test_2001_files_refused_with_a_clear_message(world):
@@ -317,3 +399,351 @@ def test_another_students_repo_is_404(world):
     rid = upload(world).json()["id"]
     assert world.client.get(f"/api/repos/{rid}", headers=as_(world.s2)).status_code == 404
     assert world.client.get("/api/repos/999", headers=as_(world.s1)).status_code == 404
+
+
+# === B-6: features, graph, files, delete, spec ===============================================
+
+ROUTES_PY = """from fastapi import APIRouter
+router = APIRouter()
+
+
+@router.post("/plan")
+def create_plan(x):
+    return plan_week(x) + helper()
+"""
+PLANNER_PY = """class Planner:
+    def week(self):
+        return 1
+
+
+def plan_week(x):
+    return Planner().week()
+"""
+SEED_PY = """def main():
+    pass
+
+
+if __name__ == "__main__":
+    plan_week(1)
+"""
+
+
+def build_graph(w, owner=None):
+    """A ready repo with two features, built by hand (B-5's extractor is a separate MR).
+
+    Feature A (route POST /plan): create_plan -> plan_week -> Planner.week, plus an unresolved
+    call to helper(). plan_week also calls seed.__main__, which belongs to feature B only."""
+    db = w.db
+    owner = owner or w.s1
+    repo = m.Repo(owner_id=owner.id, course_id=w.cs639.id, name="g", status=m.RepoStatus.ready)
+    db.add(repo)
+    db.flush()
+
+    def file(path, text):
+        f = m.RepoFile(repo_id=repo.id, path=path, sha256="0" * 64,
+                       line_count=text.count("\n"), content=text)  # fmt: skip
+        db.add(f)
+        db.flush()
+        return f
+
+    routes = file("api/routes.py", ROUTES_PY)
+    planner = file("services/planner.py", PLANNER_PY)
+    seed = file("seed.py", SEED_PY)
+
+    def sym(f, qualname, kind, start, end, entry=None):
+        s = m.Symbol(repo_id=repo.id, file_id=f.id, qualname=qualname, kind=kind,
+                     start_line=start, end_line=end, is_entry_point=entry is not None,
+                     entry_kind=entry)  # fmt: skip
+        db.add(s)
+        db.flush()
+        return s
+
+    K, E = m.SymbolKind, m.EntryKind
+    create = sym(routes, "api.routes.create_plan", K.function, 6, 7, E.route)
+    plan = sym(planner, "services.planner.plan_week", K.function, 6, 7)
+    week = sym(planner, "services.planner.Planner.week", K.method, 2, 3)
+    main = sym(seed, "seed.__main__", K.function, 5, 6, E.main)
+
+    fa = m.Feature(repo_id=repo.id, entry_symbol_id=create.id, name="Plan create",
+                   summary="Creates a weekly plan.")  # fmt: skip
+    fb = m.Feature(repo_id=repo.id, entry_symbol_id=main.id)  # name pending
+    db.add_all([fa, fb])
+    db.flush()
+    for feature, members in ((fa, (create, plan, week)), (fb, (main,))):
+        for depth, s in enumerate(members):
+            db.add(m.FeatureSymbol(feature_id=feature.id, symbol_id=s.id, depth=depth))
+
+    def edge(caller, callee, text, line):
+        e = m.CallEdge(repo_id=repo.id, caller_id=caller.id,
+                       callee_id=callee.id if callee else None, callee_text=text,
+                       resolved=callee is not None, call_line=line)  # fmt: skip
+        db.add(e)
+        db.flush()
+        return e
+
+    edges = SimpleNamespace(
+        to_plan=edge(create, plan, "plan_week", 7),
+        to_helper=edge(create, None, "helper", 7),
+        to_week=edge(plan, week, "Planner().week", 7),
+        to_main=edge(plan, main, "seed.__main__", 7),  # resolved, but outside feature A
+    )
+    db.commit()
+    return SimpleNamespace(repo=repo, files=SimpleNamespace(routes=routes, planner=planner,
+                           seed=seed), create=create, plan=plan, week=week, main=main,
+                           fa=fa, fb=fb, edges=edges)  # fmt: skip
+
+
+def answer_on(w, g, symbol, feature, band, user=None):
+    """One answer by `user` (default s1) on a fresh question about `symbol`; band None = not
+    scored."""
+    db = w.db
+    q = m.Question(
+        repo_id=g.repo.id, feature_id=feature.id, symbol_id=symbol.id,
+        type=m.QuestionType.why, text="Why?", cite_file_id=symbol.file_id,
+        cite_start=symbol.start_line, cite_end=symbol.end_line, verified=True,
+    )  # fmt: skip
+    s = m.ReviewSession(repo_id=g.repo.id, user_id=(user or w.s1).id, time_budget_min=20)
+    db.add_all([q, s])
+    db.flush()
+    a = m.Answer(session_id=s.id, question_id=q.id, text="because",
+                 band=m.Band(band) if band else None)  # fmt: skip
+    db.add(a)
+    db.commit()
+    return a
+
+
+def get_ok(w, url, user=None):
+    r = w.client.get(url, headers=as_(user or w.s1))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_features_list(world):
+    g = build_graph(world)
+    rows = get_ok(world, f"/api/repos/{g.repo.id}/features")
+    assert rows == [
+        {
+            "id": g.fa.id,
+            "name": "Plan create",
+            "entry": {"symbol_id": g.create.id, "qualname": "api.routes.create_plan",
+                      "entry_kind": "route", "path": "api/routes.py", "line": 6,
+                      "label": "POST /plan"},  # fmt: skip
+            "node_count": 3,
+        },
+        {
+            "id": g.fb.id,
+            "name": None,  # naming pending
+            "entry": {"symbol_id": g.main.id, "qualname": "seed.__main__", "entry_kind": "main",
+                      "path": "seed.py", "line": 5, "label": "__main__ seed.py"},  # fmt: skip
+            "node_count": 1,
+        },
+    ]
+
+
+def test_features_empty_while_queued(world):
+    rid = upload(world).json()["id"]
+    assert get_ok(world, f"/api/repos/{rid}/features") == []
+
+
+def test_graph_nodes_edges_and_labels(world):
+    g = build_graph(world)
+    body = get_ok(world, f"/api/repos/{g.repo.id}/features/{g.fa.id}/graph")
+    assert body["feature"] == {"id": g.fa.id, "name": "Plan create", "summary": None}
+    nodes = {n["id"]: n for n in body["nodes"]}
+    assert [n["id"] for n in body["nodes"]] == [g.create.id, g.plan.id, g.week.id]  # by depth
+    assert nodes[g.create.id] == {
+        "id": g.create.id, "qualname": "api.routes.create_plan", "label": "POST /plan",
+        "kind": "function", "file_id": g.files.routes.id, "path": "api/routes.py",
+        "start_line": 6, "end_line": 7, "is_entry_point": True, "band": "not_yet",
+    }  # fmt: skip
+    assert nodes[g.week.id]["label"] == "Planner.week" and nodes[g.week.id]["kind"] == "method"
+    assert nodes[g.plan.id]["label"] == "plan_week"
+
+    edges = {e["id"]: e for e in body["edges"]}
+    assert set(edges) == {g.edges.to_plan.id, g.edges.to_helper.id, g.edges.to_week.id}
+    assert edges[g.edges.to_helper.id] == {
+        "id": g.edges.to_helper.id, "source": g.create.id, "target": None,
+        "callee_text": "helper", "resolved": False, "call_line": 7,
+    }  # fmt: skip  (dashed edge to a ghost node)
+    assert edges[g.edges.to_plan.id]["target"] == g.plan.id
+    assert edges[g.edges.to_plan.id]["resolved"] is True
+
+
+def test_node_band_is_the_latest_scored_answer_f2(world):
+    g = build_graph(world)
+    answer_on(world, g, g.plan, g.fa, "weak")
+    answer_on(world, g, g.plan, g.fa, "strong")  # latest scored answer wins
+    answer_on(world, g, g.plan, g.fa, None)  # not scored: ignored
+    answer_on(world, g, g.week, g.fa, "partial", user=world.s2)  # someone else's: ignored
+    graph = get_ok(world, f"/api/repos/{g.repo.id}/features/{g.fa.id}/graph")
+    nodes = {n["id"]: n["band"] for n in graph["nodes"]}
+    assert nodes == {g.create.id: "not_yet", g.plan.id: "strong", g.week.id: "not_yet"}
+
+
+def test_summary_only_after_a_scored_answer_in_that_feature_f3(world):
+    g = build_graph(world)
+    url = f"/api/repos/{g.repo.id}/features/{g.fa.id}/graph"
+    answer_on(world, g, g.plan, g.fa, None)  # attempted but not scored
+    answer_on(world, g, g.main, g.fb, "strong")  # scored, but in feature B
+    assert get_ok(world, url)["feature"]["summary"] is None
+    answer_on(world, g, g.plan, g.fa, "weak")
+    assert get_ok(world, url)["feature"]["summary"] == "Creates a weekly plan."
+    assert "summary" not in str(get_ok(world, url)["nodes"])  # nodes carry no model text
+
+
+def test_file_lines(world):
+    g = build_graph(world)
+    url = f"/api/repos/{g.repo.id}/files/{g.files.routes.id}"
+    assert get_ok(world, f"{url}?start=5&end=6") == {
+        "file_id": g.files.routes.id, "path": "api/routes.py", "start": 5, "end": 6,
+        "lines": ['@router.post("/plan")', "def create_plan(x):"],
+    }  # fmt: skip
+    assert get_ok(world, f"{url}?start=7&end=7")["lines"] == ["    return plan_week(x) + helper()"]
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [("start=0&end=2", "out_of_range"), ("start=1&end=8", "out_of_range"),
+     ("start=3&end=2", "bad_range"), ("start=1", "bad_range"), ("", "bad_range"),
+     ("start=1&end=501", "range_too_long")],
+)  # fmt: skip
+def test_file_lines_bad_ranges(world, query, code):
+    g = build_graph(world)
+    r = world.client.get(f"/api/repos/{g.repo.id}/files/{g.files.routes.id}?{query}",
+                         headers=as_(world.s1))  # fmt: skip
+    assert r.status_code == 400 and r.json()["code"] == code
+
+
+def test_ids_from_another_repo_or_owner_are_404(world):
+    mine, theirs = build_graph(world), build_graph(world, owner=world.s2)
+    for url in (
+        f"/api/repos/{mine.repo.id}/features/{theirs.fa.id}/graph",
+        f"/api/repos/{mine.repo.id}/files/{theirs.files.routes.id}?start=1&end=1",
+        f"/api/repos/{mine.repo.id}/features/999/graph",
+    ):
+        r = world.client.get(url, headers=as_(world.s1))
+        assert r.status_code == 404 and r.json()["code"] == "not_found", url
+    for url in (
+        f"/api/repos/{theirs.repo.id}/features",
+        f"/api/repos/{theirs.repo.id}/features/{theirs.fa.id}/graph",
+        f"/api/repos/{theirs.repo.id}/files/{theirs.files.routes.id}?start=1&end=1",
+    ):
+        assert world.client.get(url, headers=as_(world.s1)).status_code == 404, url
+    r = world.client.delete(f"/api/repos/{theirs.repo.id}", headers=as_(world.s1))
+    assert r.status_code == 404
+    r = world.client.post(f"/api/repos/{theirs.repo.id}/spec", headers=as_(world.s1),
+                          files={"file": ("spec.md", b"x")})  # fmt: skip
+    assert r.status_code == 404
+    assert world.db.get(m.Repo, theirs.repo.id) is not None
+
+
+def test_delete_removes_everything_derived(world):
+    g = build_graph(world)
+    answer_on(world, g, g.plan, g.fa, "weak")
+    world.db.add(m.AssignmentSpec(repo_id=g.repo.id, filename="s.md", content="x"))
+    world.db.commit()
+    r = world.client.delete(f"/api/repos/{g.repo.id}", headers=as_(world.s1))
+    assert r.status_code == 204 and r.content == b""
+    world.db.expire_all()
+    for model in (m.Repo, m.RepoFile, m.Symbol, m.CallEdge, m.Feature, m.FeatureSymbol,
+                  m.Question, m.ReviewSession, m.Answer, m.AssignmentSpec):  # fmt: skip
+        assert world.db.scalar(select(func.count()).select_from(model)) == 0, model.__name__
+    assert world.db.get(m.Course, world.cs639.id) is not None  # the course stays
+
+
+def test_delete_a_queued_repo_removes_its_zip(world):
+    rid = upload(world).json()["id"]
+    assert leftover_files(world) == [f"{rid}.zip"]
+    assert world.client.delete(f"/api/repos/{rid}", headers=as_(world.s1)).status_code == 204
+    assert leftover_files(world) == [] and repo_count(world.db) == 0
+    assert world.client.get(f"/api/repos/{rid}", headers=as_(world.s1)).status_code == 404
+
+
+@pytest.mark.parametrize("status", [m.RepoStatus.scrubbing, m.RepoStatus.parsing])
+def test_delete_refused_while_the_worker_is_on_it(world, status):
+    rid = upload(world).json()["id"]
+    world.db.get(m.Repo, rid).status = status
+    world.db.commit()
+    r = world.client.delete(f"/api/repos/{rid}", headers=as_(world.s1))
+    assert r.status_code == 409 and r.json()["code"] == "repo_busy"
+    assert repo_count(world.db) == 1
+
+
+def test_delete_checks_the_status_on_a_locked_row_on_mysql():
+    from app.routers.repos import locked_repo_query
+
+    sql = str(locked_repo_query(1).compile(dialect=mysql.dialect()))
+    assert sql.rstrip().endswith("FOR UPDATE")
+    assert locked_repo_query(1).get_execution_options()["populate_existing"] is True
+
+
+def post_spec(w, rid, data, filename="assignment.md"):
+    return w.client.post(f"/api/repos/{rid}/spec", headers=as_(w.s1),
+                         files={"file": (filename, data, "text/markdown")})  # fmt: skip
+
+
+def stored_spec(w, rid):
+    w.db.expire_all()
+    return w.db.scalar(select(m.AssignmentSpec).where(m.AssignmentSpec.repo_id == rid))
+
+
+def test_spec_upload_and_replace(world):
+    rid = upload(world).json()["id"]
+    r = post_spec(world, rid, "﻿Build a planner.\n".encode())
+    assert r.status_code == 200, r.text
+    assert r.json() == {"repo_id": rid, "filename": "assignment.md", "bytes": 20}
+    assert stored_spec(world, rid).content == "Build a planner.\n"  # BOM removed
+    assert post_spec(world, rid, b"Second version", filename="../v2.txt").status_code == 200
+    spec = stored_spec(world, rid)
+    assert (spec.filename, spec.content) == ("v2.txt", "Second version")
+    assert world.db.scalar(select(func.count()).select_from(m.AssignmentSpec)) == 1
+
+
+def test_spec_is_scrubbed_before_it_is_stored(world):
+    spec = importlib.util.spec_from_file_location("security_fixture_build", FIXTURE_BUILD)
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    v = build.planted_values()  # F10: fake values from the generator, none in git
+    id_var, sk_var = "AWS_ACCESS_" + "KEY_ID", "AWS_" + "SECRET_" + "ACCESS_KEY"
+    text = (
+        "# Notes API\n\nUse these to test the backup:\n"
+        f'{id_var} = "{v["aws_access_key_id"]}"\n'
+        f'{sk_var} = "{v["aws_secret_access_key"]}"\n'
+    )
+    rid = upload(world).json()["id"]
+    r = post_spec(world, rid, text.encode())
+    assert r.status_code == 200, r.text
+    assert r.json()["bytes"] == len(text.encode())  # the size of what was uploaded
+    content = stored_spec(world, rid).content
+    assert v["aws_access_key_id"] not in content and v["aws_secret_access_key"] not in content
+    assert "[REDACTED:" in content and content.startswith("# Notes API\n")
+
+
+def test_spec_limit_is_50_kb(world):
+    rid = upload(world).json()["id"]
+    assert post_spec(world, rid, b"a" * (50 * 1024)).status_code == 200
+    r = post_spec(world, rid, b"a" * (50 * 1024 + 1))
+    assert r.status_code == 413 and r.json()["code"] == "spec_too_large"
+    r = post_spec(world, rid, b"a" * (200 * 1024))  # refused from Content-Length
+    assert r.status_code == 413 and r.json()["code"] == "spec_too_large"
+    assert len(stored_spec(world, rid).content) == 50 * 1024  # the accepted one is kept
+
+
+def test_chunked_spec_over_the_limit_stops_early(world):
+    rid = upload(world).json()["id"]
+    body = Chunked({}, "spec.md", 4 * MB)
+    r = body.post(world, f"/api/repos/{rid}/spec")
+    assert r.status_code == 413 and r.json()["code"] == "spec_too_large"
+    assert body.sent < 2 * MB
+    assert stored_spec(world, rid) is None
+
+
+@pytest.mark.parametrize(
+    ("data", "code"),
+    [(b"\x00\x01binary", "not_text"), (b"\xff\xfe latin", "not_text"), (b"  \n", "empty_spec")],
+)
+def test_spec_must_be_text(world, data, code):
+    rid = upload(world).json()["id"]
+    r = post_spec(world, rid, data)
+    assert r.status_code == 400 and r.json()["code"] == code
+    assert stored_spec(world, rid) is None
