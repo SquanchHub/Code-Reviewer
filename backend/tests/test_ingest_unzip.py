@@ -8,7 +8,7 @@ import zipfile
 
 import pytest
 
-from app.ingest.unzip import Limits, UnzipError, read_zip
+from app.ingest.unzip import Limits, UnzipError, check_zip, read_zip
 
 
 def make_zip(entries: dict[str, bytes], *, symlinks=(), encrypted=False) -> io.BytesIO:
@@ -196,3 +196,51 @@ def test_entry_cap_counts_folders_and_skipped_entries():
 
 def test_default_limits_match_spec_and_f16():
     assert (Limits().max_files, Limits().max_entries) == (2000, 10_000)
+
+
+# --- check_zip (B-3 upload): the central-directory checks, without reading entries ----------
+
+
+def test_check_zip_counts_files_like_read_zip():
+    z = make_zip({"r/a.py": b"x", "r/b/c.py": b"y", "r/.DS_Store": b"", "__MACOSX/r/a.py": b""})
+    assert check_zip(z) == 2
+    z.seek(0)
+    assert len(read_zip(z)) == 2
+
+
+@pytest.mark.parametrize(
+    ("entries", "limits", "expected"),
+    [
+        ({"a.py": b"1", "b.py": b"2", "c.py": b"3"}, Limits(max_files=2), "too_many_files"),
+        ({"d/": b"", "e/": b"", "a.py": b"1"}, Limits(max_entries=2), "too_many_entries"),
+        ({"../evil.py": b"1"}, Limits(), "unsafe_path"),
+        ({"a.py": incompressible(5000)}, Limits(max_zip_bytes=1000), "zip_too_large"),
+    ],
+)
+def test_check_zip_rejects_like_read_zip(entries, limits, expected):
+    for fn in (check_zip, read_zip):
+        with pytest.raises(UnzipError) as e:
+            fn(make_zip(entries), limits)
+        assert code(e) == expected
+
+
+def test_check_zip_rejects_symlinks_encryption_and_non_zips():
+    with pytest.raises(UnzipError) as e:
+        check_zip(make_zip({"link": b"/etc/passwd"}, symlinks=("link",)))
+    assert code(e) == "symlink"
+    with pytest.raises(UnzipError) as e:
+        check_zip(make_zip({"a.py": b"1"}, encrypted=True))
+    assert code(e) == "encrypted"
+    with pytest.raises(UnzipError) as e:
+        check_zip(io.BytesIO(b"not a zip"))
+    assert code(e) == "bad_zip"
+
+
+def test_check_zip_leaves_the_uncompressed_total_to_read_zip():
+    z = make_zip({"a.txt": b"0" * 600, "b.txt": b"0" * 600})
+    limits = Limits(max_total_bytes=1000)
+    assert check_zip(z, limits) == 2  # the data is never read here
+    z.seek(0)
+    with pytest.raises(UnzipError) as e:
+        read_zip(z, limits)
+    assert code(e) == "too_large_uncompressed"
