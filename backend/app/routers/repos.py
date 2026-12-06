@@ -61,6 +61,7 @@ from app.auth.deps import current_user, get_owned_repo
 from app.config import get_settings
 from app.db import get_db
 from app.graph.citations import CitationError, get_lines
+from app.ingest.scrub import scrub_file
 from app.ingest.storage import upload_path
 from app.ingest.unzip import MB, Limits, UnzipError, check_zip, decode_text
 from app.models import (
@@ -312,9 +313,26 @@ def get_repo(repo: Repo = Depends(get_owned_repo), db: Session = Depends(get_db)
 # --- B-6: delete, assignment spec ------------------------------------------------------------
 
 
+def locked_repo_query(repo_id: int):
+    """The repo row, locked until commit and re-read from the database (not the identity map).
+    The worker's claim (``SELECT ... FOR UPDATE SKIP LOCKED``) then either holds the lock first,
+    so this waits and sees ``scrubbing``, or skips the repo. SQLite ignores the lock (F8)."""
+    return (
+        select(Repo)
+        .where(Repo.id == repo_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 @router.delete("/repos/{repo_id}", status_code=204)
 def delete_repo(repo: Repo = Depends(get_owned_repo), db: Session = Depends(get_db)) -> Response:
     # While the worker is writing a repo's rows, deleting it would pull them out from under it.
+    # The status is checked on the locked row, so a claim can't slip in between check and delete.
+    repo = db.scalars(locked_repo_query(repo.id)).first()
+    if repo is None:  # deleted by a concurrent request since get_owned_repo read it
+        db.rollback()
+        return Response(status_code=204)
     if repo.status in BUSY:
         raise ApiError(
             409, "repo_busy", "This repo is still being processed. Try again in a moment."
@@ -352,11 +370,14 @@ async def put_spec(
         raise ApiError(400, "not_text", "The assignment spec must be a UTF-8 text file.")
     if not text.strip():
         raise ApiError(400, "empty_spec", "The assignment spec is empty.")
+    filename = spec_filename(file.filename)
+    # The spec reaches the model like repo files do, so it is scrubbed the same way first.
+    text = scrub_file(filename, text).content
     spec = db.scalar(select(AssignmentSpec).where(AssignmentSpec.repo_id == repo.id))
     if spec is None:
         spec = AssignmentSpec(repo_id=repo.id, filename="", content="")
         db.add(spec)
-    spec.filename = spec_filename(file.filename)
+    spec.filename = filename
     spec.content = text
     db.commit()
     return {"repo_id": repo.id, "filename": spec.filename, "bytes": len(data)}

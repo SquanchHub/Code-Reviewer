@@ -167,3 +167,21 @@ def test_unexpected_error_fails_without_leaking_content(db, owner, tmp_path, mon
     assert "secret-looking detail" not in caplog.text
     assert "RuntimeError" in caplog.text
     assert not upload_path(repo.id, uploads).exists()
+
+
+def test_repo_deleted_while_processing_does_not_crash_the_worker(
+    db, owner, tmp_path, monkeypatch, caplog
+):
+    def delete_then_fail(db, rid):
+        db.delete(db.get(m.Repo, rid))  # what DELETE /repos/{id} did before it locked the row
+        db.commit()
+        raise RuntimeError("the repo's rows are gone")
+
+    monkeypatch.setattr("app.ai.pipeline.run_model_stages", delete_then_fail)
+    uploads = tmp_path / "up"
+    repo = queue_repo(db, owner, uploads, zip_bytes({"a.py": "x = 1\n"}))
+    rid = repo.id
+    assert run_once(db, uploads) is True  # no exception out of the failure handler
+    assert db.get(m.Repo, rid) is None
+    assert "gone before it could be marked failed" in caplog.text
+    assert not upload_path(rid, uploads).exists()

@@ -18,6 +18,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.dialects import mysql
 
 from app import models as m
 from app.db import get_db
@@ -587,6 +588,14 @@ def test_delete_refused_while_the_worker_is_on_it(world, status):
     assert repo_count(world.db) == 1
 
 
+def test_delete_checks_the_status_on_a_locked_row_on_mysql():
+    from app.routers.repos import locked_repo_query
+
+    sql = str(locked_repo_query(1).compile(dialect=mysql.dialect()))
+    assert sql.rstrip().endswith("FOR UPDATE")
+    assert locked_repo_query(1).get_execution_options()["populate_existing"] is True
+
+
 def post_spec(w, rid, data, filename="assignment.md"):
     return w.client.post(f"/api/repos/{rid}/spec", headers=as_(w.s1),
                          files={"file": (filename, data, "text/markdown")})  # fmt: skip
@@ -607,6 +616,26 @@ def test_spec_upload_and_replace(world):
     spec = stored_spec(world, rid)
     assert (spec.filename, spec.content) == ("v2.txt", "Second version")
     assert world.db.scalar(select(func.count()).select_from(m.AssignmentSpec)) == 1
+
+
+def test_spec_is_scrubbed_before_it_is_stored(world):
+    spec = importlib.util.spec_from_file_location("security_fixture_build", FIXTURE_BUILD)
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    v = build.planted_values()  # F10: fake values from the generator, none in git
+    id_var, sk_var = "AWS_ACCESS_" + "KEY_ID", "AWS_" + "SECRET_" + "ACCESS_KEY"
+    text = (
+        "# Notes API\n\nUse these to test the backup:\n"
+        f'{id_var} = "{v["aws_access_key_id"]}"\n'
+        f'{sk_var} = "{v["aws_secret_access_key"]}"\n'
+    )
+    rid = upload(world).json()["id"]
+    r = post_spec(world, rid, text.encode())
+    assert r.status_code == 200, r.text
+    assert r.json()["bytes"] == len(text.encode())  # the size of what was uploaded
+    content = stored_spec(world, rid).content
+    assert v["aws_access_key_id"] not in content and v["aws_secret_access_key"] not in content
+    assert "[REDACTED:" in content and content.startswith("# Notes API\n")
 
 
 def test_spec_limit_is_50_kb(world):
