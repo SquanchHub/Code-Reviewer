@@ -50,11 +50,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.types import Message
 
 from app.ai.retrieval import FileTexts, entry_label
 from app.auth.deps import current_user, get_owned_repo
@@ -109,10 +110,39 @@ def _too_large() -> ApiError:
     )
 
 
+class _BodyTooLarge(HTTPException):
+    """Raised from inside the request body stream. FastAPI's body parser turns other errors
+    into a 400 but passes HTTPException through, so ``_Route`` can answer with the endpoint's
+    own ``too_large`` error."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=413)
+
+
+def _capped(request: Request, limit: int) -> Request:
+    """The same request, with a body stream that stops once more than ``limit`` bytes have
+    arrived. This covers bodies without a Content-Length (chunked transfer), which the
+    multipart parser would otherwise spool to disk in full before the endpoint runs."""
+    receive = request.receive
+    seen = 0
+
+    async def counting() -> Message:
+        nonlocal seen
+        message = await receive()
+        if message["type"] == "http.request":
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise _BodyTooLarge()
+        return message
+
+    return Request(request.scope, counting)
+
+
 class _Route(APIRoute):
     """Turns ApiError into the shared ``{"detail", "code"}`` error body. For an endpoint with a
-    ``max_body_bytes`` attribute, a Content-Length over it is refused before the body is read,
-    with the endpoint's ``too_large`` error."""
+    ``max_body_bytes`` attribute, a body over it is refused with the endpoint's ``too_large``
+    error: from the Content-Length before anything is read, and otherwise (chunked transfer)
+    as soon as the bytes received pass the limit."""
 
     def get_route_handler(self) -> Callable:
         handler = super().get_route_handler()
@@ -125,7 +155,12 @@ class _Route(APIRoute):
                     length = request.headers.get("content-length", "")
                     if length.isdigit() and int(length) > limit:
                         raise too_large()
+                    request = _capped(request, limit)
                 return await handler(request)
+            except _BodyTooLarge:
+                exc = too_large()
+                body = {"detail": exc.detail, "code": exc.code}
+                return JSONResponse(status_code=exc.status, content=body)
             except ApiError as exc:
                 body = {"detail": exc.detail, "code": exc.code}
                 return JSONResponse(status_code=exc.status, content=body)

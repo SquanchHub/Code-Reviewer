@@ -4,9 +4,11 @@ Auth and mastery come from TEST-ONLY fallbacks (tests/fallbacks.py) until V-2 an
 caller is named by an ``X-Test-User`` header, and ``app.mastery`` has no ``band_counts`` yet, so
 band counts are zeros. The security fixture is built at test time (F10)."""
 
+import asyncio
 import importlib
 import importlib.util
 import io
+import json
 import os
 import sys
 import zipfile
@@ -68,7 +70,7 @@ def world(db, tmp_path, monkeypatch):
 
     return SimpleNamespace(
         db=db, s1=s1, s2=s2, prof=prof, cs639=cs639, cs540=cs540, uploads=uploads,
-        client=TestClient(app),
+        client=TestClient(app), app=app,
     )  # fmt: skip
 
 
@@ -146,6 +148,85 @@ def test_size_also_checked_while_copying(world, monkeypatch):
     r = upload(world, os.urandom(5000))
     assert r.status_code == 413 and r.json()["code"] == "zip_too_large"
     assert repo_count(world.db) == 0 and leftover_files(world) == []
+
+
+class Chunked:
+    """A multipart body sent with chunked transfer (no Content-Length), as a client that
+    streams the upload would send it. ``sent`` counts the bytes the server pulled."""
+
+    def __init__(self, fields: dict[str, str], filename: str, data_size: int):
+        self.boundary = "vivaboundary"
+        head = "".join(
+            f'--{self.boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+            for k, v in fields.items()
+        )
+        head += (
+            f"--{self.boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        )
+        self.parts = [head.encode()]
+        self.data_size, self.sent = data_size, 0
+
+    def __iter__(self):
+        chunk = b"x" * MB
+        for part in self.parts:
+            self.sent += len(part)
+            yield part
+        for _ in range(self.data_size // MB):
+            self.sent += len(chunk)
+            yield chunk
+        tail = f"\r\n--{self.boundary}--\r\n".encode()
+        self.sent += len(tail)
+        yield tail
+
+    def post(self, w, path):
+        """POST straight to the ASGI app, one chunk per receive() call. (TestClient reads the
+        whole body before the app runs, so it can't show where the stream was cut off.)"""
+        chunks = iter(self)
+        sent: list[dict] = []
+        headers = {**as_(w.s1), "content-type": f"multipart/form-data; boundary={self.boundary}"}
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+            "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
+            "root_path": "", "server": ("test", 80), "client": ("test", 1),
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+            + [(b"transfer-encoding", b"chunked")],
+        }  # fmt: skip
+
+        async def receive():
+            chunk = next(chunks, None)
+            if chunk is None:
+                return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.request", "body": chunk, "more_body": True}
+
+        async def send(message):
+            sent.append(message)
+
+        asyncio.run(w.app(scope, receive, send))
+        status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+        body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+        return SimpleNamespace(
+            status_code=status, text=body.decode(), json=lambda: json.loads(body)
+        )
+
+
+def test_chunked_upload_over_20_mb_stops_at_the_limit(world):
+    body = Chunked({"course_id": str(world.cs639.id)}, "big.zip", 40 * MB)
+    r = body.post(world, "/api/repos")
+    assert r.status_code == 413, r.text
+    assert r.json()["code"] == "zip_too_large" and "20 MB" in r.json()["detail"]
+    # The stream was cut off near the limit, not read to the end and spooled first.
+    assert body.sent < 22 * MB
+    assert repo_count(world.db) == 0 and leftover_files(world) == []
+
+
+def test_chunked_upload_under_the_limit_still_works(world):
+    body = Chunked({"course_id": str(world.cs639.id)}, "p3.zip", 0)
+    body.parts.append(SMALL_ZIP)
+    r = body.post(world, "/api/repos")
+    assert r.status_code == 202, r.text
+    assert repo_count(world.db) == 1
 
 
 def test_2001_files_refused_with_a_clear_message(world):
@@ -646,6 +727,15 @@ def test_spec_limit_is_50_kb(world):
     r = post_spec(world, rid, b"a" * (200 * 1024))  # refused from Content-Length
     assert r.status_code == 413 and r.json()["code"] == "spec_too_large"
     assert len(stored_spec(world, rid).content) == 50 * 1024  # the accepted one is kept
+
+
+def test_chunked_spec_over_the_limit_stops_early(world):
+    rid = upload(world).json()["id"]
+    body = Chunked({}, "spec.md", 4 * MB)
+    r = body.post(world, f"/api/repos/{rid}/spec")
+    assert r.status_code == 413 and r.json()["code"] == "spec_too_large"
+    assert body.sent < 2 * MB
+    assert stored_spec(world, rid) is None
 
 
 @pytest.mark.parametrize(
