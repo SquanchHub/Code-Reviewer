@@ -1,8 +1,8 @@
 """B-3: POST /repos, GET /repos, GET /repos/{id} (spec: API; workplan §4.4, F9, F16).
 
-Auth and mastery come from TEST-ONLY fallbacks (tests/fallbacks.py) until V-2 and V-4 land: the
-caller is named by an ``X-Test-User`` header, and ``app.mastery`` has no ``band_counts`` yet, so
-band counts are zeros. The security fixture is built at test time (F10)."""
+Requests sign in with a real session cookie (V-2, ``auth_helpers.cookie_header``). Mastery comes
+from a TEST-ONLY fallback (tests/fallbacks.py) until V-4 lands: ``app.mastery`` has no
+``band_counts`` yet, so band counts are zeros. The security fixture is built at test time (F10)."""
 
 import asyncio
 import importlib
@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import fallbacks
 import pytest
+from auth_helpers import cookie_header
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -75,7 +76,7 @@ def world(db, tmp_path, monkeypatch):
 
 
 def as_(user) -> dict[str, str]:
-    return {"X-Test-User": user.username}  # TEST-ONLY fallback auth header
+    return cookie_header(user)
 
 
 def upload(w, data=SMALL_ZIP, *, user=None, course=None, filename="p3-planner.zip"):
