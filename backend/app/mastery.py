@@ -10,10 +10,11 @@ F2, the rule every view shares:
   in the order strong > partial > weak > not_yet; ``not_yet`` if no node was asked. A feature's
   nodes are its ``feature_symbols``, so a symbol shared by two features colours both.
 
-``mastery`` holds one row per (user, feature) and is a cache of that rule. It is recomputed by
-``POST /sessions/{sid}/end`` (Arjun) and by an instructor's band change on a flag (V-6, which
-rewrites ``answers.band`` first). ``recompute_mastery`` flushes and leaves the commit to the
-caller, so it joins the caller's transaction.
+``mastery`` holds one row per (user, feature) and is a cache of that rule. It is recomputed after
+every scored answer in ``POST /sessions/{sid}/answers`` (so an abandoned, never-ended session
+still counts), by ``POST /sessions/{sid}/end`` (Arjun) and by an instructor's band change on a
+flag (V-6, which rewrites ``answers.band`` first). ``recompute_mastery`` flushes and leaves the
+commit to the caller, so it joins the caller's transaction.
 """
 
 from __future__ import annotations
@@ -99,9 +100,7 @@ def band_counts(db: Session, user_id: int, repo_id: int) -> dict[str, int]:
     rows = db.execute(
         select(Mastery.band)
         .select_from(Feature)
-        .outerjoin(
-            Mastery, (Mastery.feature_id == Feature.id) & (Mastery.user_id == user_id)
-        )
+        .outerjoin(Mastery, (Mastery.feature_id == Feature.id) & (Mastery.user_id == user_id))
         .where(Feature.repo_id == repo_id)
     ).all()
     for (band,) in rows:

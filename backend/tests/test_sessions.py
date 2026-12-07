@@ -189,9 +189,10 @@ def test_full_timed_session_with_a_follow_up(world):
     r = w.client.post(f"/api/sessions/{s['id']}/next", headers=w.as_owner)
     assert r.status_code == 409 and r.json()["code"] == "time_up"
 
+    assert w.recomputes == [(w.owner.id, w.repo.id)] * 5  # once per scored answer
     r = w.client.post(f"/api/sessions/{s['id']}/end", headers=w.as_owner)
     assert r.json() == {"repo_id": w.repo.id, "status": "ended"}
-    assert w.recomputes == [(w.owner.id, w.repo.id)]
+    assert w.recomputes == [(w.owner.id, w.repo.id)] * 6  # and once on /end
     bands = {
         row.feature_id: row.band
         for row in w.db.scalars(select(m.Mastery).where(m.Mastery.user_id == w.owner.id))
@@ -205,7 +206,25 @@ def test_full_timed_session_with_a_follow_up(world):
     r = w.client.post(f"/api/sessions/{s['id']}/next", headers=w.as_owner)
     assert r.status_code == 409 and r.json()["code"] == "session_ended"
     w.client.post(f"/api/sessions/{s['id']}/end", headers=w.as_owner)
-    assert len(w.recomputes) == 1  # ending twice recomputes once
+    assert len(w.recomputes) == 6  # ending twice recomputes once
+
+
+def test_a_session_never_ended_still_updates_mastery(world):
+    # F2: the graph colours nodes from answers live; the mastery cache (repo cards, instructor
+    # views) must agree even when the student closes the tab without pressing End.
+    w = world
+    s = start(w)
+    q = nxt(w, s["id"])
+    res = answer(w, s["id"], q["question"]["id"], LONG)
+    assert res["band"] is not None
+    assert w.recomputes == [(w.owner.id, w.repo.id)]
+    assert get(w, s["id"])["status"] == "active"
+    bands = {
+        row.feature_id: row.band
+        for row in w.db.scalars(select(m.Mastery).where(m.Mastery.user_id == w.owner.id))
+    }
+    assert bands == mastery.feature_bands(w.db, w.owner.id, w.repo.id)
+    assert bands[q["question"]["feature_id"]] != m.Band.not_yet
 
 
 def test_explanation_is_returned_only_by_the_answers_response(world):
@@ -522,6 +541,7 @@ def test_bad_quote_is_retried_once_then_not_scored(world):
     assert res["explanation"] == NOT_SCORED_EXPLANATION
     assert get(w, s["id"])["current"] is None  # no follow-up on a not-scored answer
     assert get(w, s["id"])["answered"] == 1
+    assert w.recomputes == []  # nothing scored, so mastery can't have changed
 
 
 # --- access (TEST-ONLY fallback auth) --------------------------------------------------------

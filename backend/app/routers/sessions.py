@@ -286,6 +286,11 @@ def submit_answer(
     except ModelUnavailable as exc:
         _unavailable(db, exc, keep=True)
 
+    if answer.band is not None:
+        # F2: keep the mastery cache in step with the graph's live node colours, so a session
+        # the student never ends still counts. /end recomputes again (cheap, idempotent).
+        recompute_mastery(db, session.user_id, session.repo_id)
+
     if follow_up is not None:
         session.current_question_id = follow_up.id
         session.current_parent_answer_id = answer.id
