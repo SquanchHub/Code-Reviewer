@@ -1,8 +1,7 @@
 """B-3: POST /repos, GET /repos, GET /repos/{id} (spec: API; workplan §4.4, F9, F16).
 
-Requests sign in with a real session cookie (V-2, ``auth_helpers.cookie_header``). Mastery comes
-from a TEST-ONLY fallback (tests/fallbacks.py) until V-4 lands: ``app.mastery`` has no
-``band_counts`` yet, so band counts are zeros. The security fixture is built at test time (F10)."""
+Requests sign in with a real session cookie (V-2, ``auth_helpers.cookie_header``). Band counts
+come from V-4's ``app.mastery.band_counts``. The security fixture is built at test time (F10)."""
 
 import asyncio
 import importlib
@@ -10,12 +9,10 @@ import importlib.util
 import io
 import json
 import os
-import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
-import fallbacks
 import pytest
 from auth_helpers import cookie_header
 from fastapi import FastAPI
@@ -23,12 +20,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.dialects import mysql
 
+from app import mastery
 from app import models as m
 from app.db import get_db
 from app.ingest.storage import upload_path
 from app.worker import run_once
 
-fallbacks.install()  # TEST-ONLY: see tests/fallbacks.py
 repos = importlib.import_module("app.routers.repos")
 
 MB = 1024 * 1024
@@ -324,12 +321,13 @@ def test_list_shows_only_my_repos_newest_first(world):
         "file_count": 1,
         "feature_count": 1,
         "session_count": 1,
-        "band_counts": {"strong": 0, "partial": 0, "weak": 0, "not_yet": 0},
+        # F2: a feature with nothing asked is not_yet, so the counts add up to feature_count.
+        "band_counts": {"strong": 0, "partial": 0, "weak": 0, "not_yet": 1},
     }
     assert rows[0]["feature_count"] == 0 and rows[0]["session_count"] == 0
 
 
-def test_band_counts_come_from_mastery_once_it_exists(world, monkeypatch):
+def test_band_counts_come_from_mastery(world, monkeypatch):
     rid = upload(world).json()["id"]
     calls = []
 
@@ -337,7 +335,7 @@ def test_band_counts_come_from_mastery_once_it_exists(world, monkeypatch):
         calls.append((user_id, repo_id))
         return {"strong": 2, "weak": 1}
 
-    monkeypatch.setattr(sys.modules["app.mastery"], "band_counts", band_counts, raising=False)
+    monkeypatch.setattr(mastery, "band_counts", band_counts)
     row = world.client.get("/api/repos", headers=as_(world.s1)).json()[0]
     assert row["band_counts"] == {"strong": 2, "partial": 0, "weak": 1, "not_yet": 0}
     assert calls == [(world.s1.id, rid)]
