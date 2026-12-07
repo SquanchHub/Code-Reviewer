@@ -28,7 +28,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from alembic import command
-from app import models  # noqa: F401  (registers every table on Base.metadata)
+from app import (
+    instructor_views,  # noqa: F401  (create_all also creates the views, V-6)
+    models,  # noqa: F401  (registers every table on Base.metadata)
+)
 from app.auth import passwords
 from app.db import Base, get_db  # importing app.db also installs the SQLite foreign-key pragma
 
