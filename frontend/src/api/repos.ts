@@ -1,8 +1,8 @@
-// Calls behind screens 2 and 3 (My repositories, Upload & Feature Graph). Pages import these
+// Calls behind screens 2, 3 and 5 (My repositories, Upload & Feature Graph, Readiness). Pages import these
 // instead of building paths, so a shape change from §4.4 is fixed here and in types.ts only.
 
 import { api, apiFetch, apiUpload, type UploadOptions } from "./client.ts";
-import type { FeatureSummary, RepoCreated, RepoDetail, RepoSummary } from "./types.ts";
+import type { FeatureGraph, FeatureSummary, RepoCreated, RepoDetail, RepoSummary } from "./types.ts";
 
 /** Spec limit on the uploaded zip (POST /repos, B-3 checks it again while streaming). */
 export const MAX_ZIP_BYTES = 20 * 1024 * 1024;
@@ -40,4 +40,9 @@ export function getRepo(repoId: number, signal?: AbortSignal): Promise<RepoDetai
 /** GET /api/repos/{id}/features. */
 export function listFeatures(repoId: number, signal?: AbortSignal): Promise<FeatureSummary[]> {
   return apiFetch<FeatureSummary[]>(`/repos/${repoId}/features`, { signal });
+}
+
+/** GET /api/repos/{id}/features/{fid}/graph: one feature's nodes and call edges. */
+export function getFeatureGraph(repoId: number, featureId: number, signal?: AbortSignal): Promise<FeatureGraph> {
+  return apiFetch<FeatureGraph>(`/repos/${repoId}/features/${featureId}/graph`, { signal });
 }
