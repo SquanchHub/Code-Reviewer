@@ -14,15 +14,29 @@ F2, the rule every view shares:
 every scored answer in ``POST /sessions/{sid}/answers`` (so an abandoned, never-ended session
 still counts), by ``POST /sessions/{sid}/end`` (Arjun) and by an instructor's band change on a
 flag (V-6, which rewrites ``answers.band`` first). ``recompute_mastery`` flushes and leaves the
-commit to the caller, so it joins the caller's transaction.
+commit to the caller.
+
+Routes call ``refresh_mastery`` *after* committing the change it reflects, never inside that
+transaction: two requests of one student (two tabs, a double submit) would otherwise both see no
+row and both insert one, and the duplicate key would roll back the second request's score with
+it. ``refresh_mastery`` runs in its own transaction, locks the student's ``users`` row first so
+recomputes of one student take turns, and only then reads answers, so on MySQL (REPEATABLE READ,
+whose snapshot starts at the first plain read) it sees every answer committed before it got the
+lock. If it still fails, the change it follows is already saved; the cache catches up on the next
+recompute.
 """
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models import Answer, Band, Feature, FeatureSymbol, Mastery, Question, ReviewSession
+from app.models import Answer, Band, Feature, FeatureSymbol, Mastery, Question, ReviewSession, User
+
+log = logging.getLogger(__name__)
 
 # Lower rank = weaker. A feature takes the lowest rank among its asked nodes.
 RANK: dict[Band, int] = {Band.not_yet: 0, Band.weak: 1, Band.partial: 2, Band.strong: 3}
@@ -91,6 +105,22 @@ def recompute_mastery(db: Session, user_id: int, repo_id: int) -> None:
         elif row.band != band:
             row.band = band  # updated_at moves only when the band does (onupdate)
     db.flush()
+
+
+def refresh_mastery(db: Session, user_id: int, repo_id: int) -> None:
+    """Recompute and commit the user's mastery in a transaction of its own (see the module
+    docstring). Call it after committing the change it reflects. Never raises: a failure is
+    logged and rolled back, and the next recompute repairs the cache."""
+    if db.in_transaction() and (db.new or db.dirty or db.deleted):
+        raise RuntimeError("commit the change before refresh_mastery")
+    db.commit()  # end the caller's transaction, and with it MySQL's read snapshot
+    try:
+        db.execute(select(User.id).where(User.id == user_id).with_for_update())
+        recompute_mastery(db, user_id, repo_id)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        log.exception("mastery recompute failed for user %s, repo %s", user_id, repo_id)
 
 
 def band_counts(db: Session, user_id: int, repo_id: int) -> dict[str, int]:
