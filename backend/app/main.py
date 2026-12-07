@@ -1,7 +1,7 @@
 from fastapi import APIRouter, FastAPI
 
 from app.auth.errors import install_error_handler
-from app.routers import auth, me, repos
+from app.routers import auth, me, report, repos
 
 app = FastAPI(title="Viva")
 install_error_handler(app)
@@ -18,5 +18,6 @@ def health() -> dict[str, str]:
 api.include_router(auth.router)
 api.include_router(me.router)
 api.include_router(repos.router)
+api.include_router(report.router)
 
 app.include_router(api)
