@@ -322,8 +322,10 @@ reviews and session logs. If a teammate stops responding, tell course staff as e
 ## Grading notes
 
 - **Your grade report** for R8–R22 is written to your repository after the deadline. It is
-  provisional. If it contains an error, send course staff a regrade request by private post in
-  QnA within one week. Name the item, what the report says, and the evidence it got wrong.
+  provisional. If it contains an error, fill out the
+  [regrade form](https://docs.google.com/forms/d/e/1FAIpQLSdFZdDKutcWadp7z8guFG5F90IXenQQewiKMRdgOWf9QKRJ-g/viewform)
+  within one week. Name the item, what the report says, and the evidence it got wrong. Use the
+  same form for any other score in this rubric.
 - **AI use** is expected and allowed everywhere. Every member must be able to explain any part
   of the project, whether they or an AI wrote it.
 - **Honest reporting is rewarded.** Failures you find and report in your evaluation, including
