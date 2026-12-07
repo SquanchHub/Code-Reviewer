@@ -318,7 +318,88 @@ scrub, and none of them contains real personal data.
 
 ## Changes since the first version
 
-Leave this empty in the first version. In the final version, list what
-changed from your plan and why.
+Collected from every merge request's *Spec impact* line and from the work plan's flags
+(`docs/workplan.md` section 3) and cut order (section 6). Each item names the merge request
+(`!n`) that made it. Items marked *(open)* are in merge requests that had not merged on Dec 6;
+they are checked again before this list is final on Dec 7.
 
-- ...
+### Deviations and additions
+
+- **Model error counts for `/admin/status` (F1).** No table stores them, so model errors and
+  timeouts go to `audit_log` with `action = model_error` / `model_timeout` and
+  `actor_id = NULL` (a system row). `audit_log.actor_id` is nullable for this (!8); the rows
+  themselves come with A-6 *(not merged on Dec 6)*.
+- **Upload limits beyond the spec (F9, F16).** Besides 20 MB and 2,000 files: at most 10,000
+  zip entries of any kind, 100 MB uncompressed, and no symlinks, absolute or `..` paths,
+  encrypted entries or duplicate paths, all refused at upload (!11, !21). A body without a
+  Content-Length is cut off at the limit while it streams (!27).
+- **Scrub details beyond the spec (F16).** `__MACOSX/`, `.DS_Store` and `.git/` are skipped and a
+  single top-level folder is stripped. `.env.example` and `id_rsa.pub` are redacted, because the
+  spec's `.env*` and `id_rsa*` rules match them. Scrubbed text uses `\n` line endings. In a
+  Python file, a copy of a detected value that is part of a name in the code is kept, so the file
+  still parses for the Feature Graph (!11).
+- **The assignment spec is scrubbed too.** `POST /repos/{id}/spec` runs the same secret scrub
+  before storing it, since it reaches the model like repo files do (!25).
+- **Schema details (F14).** `review_sessions.status` is `active` / `ended`.
+  `review_sessions` also has `feature_id`, `current_question_id` and `current_parent_answer_id`
+  (focused review and resume). `repos.course_id` has no cascade, so deleting a course that still
+  has repos fails instead of deleting student work. References that only name a user
+  (`audit_log.actor_id`, `courses.created_by`, `score_flags.reviewer_id`) and
+  `call_edges.callee_id` are `SET NULL`. Unique: `users.username`, `courses(code, term)`,
+  `repo_files(repo_id, path)`, `assignment_specs.repo_id` (!8).
+- **Repo endpoints.** `DELETE /repos/{id}` returns 409 `repo_busy` while the worker is scrubbing
+  or parsing it, and checks that on a locked row. `GET /repos/{id}/files/{fid}` returns at most
+  500 lines per request. `POST /repos/{id}/spec` takes a multipart `file` (!25).
+- **Interviewer questions.** A question the interviewer draws that has no stored match becomes
+  a new verified `questions` row in the same feature (!19, beyond F6).
+- **Sign-in.** The session cookie is `SameSite=Lax` and lasts 8 hours. No token is issued or
+  accepted while `JWT_SECRET` is shorter than 32 bytes (503). A wrong password, an unknown
+  username and a deactivated account get the same 401 (!30).
+- **Seed accounts.** A new setting `SEED_PASSWORD` sets the seeded accounts' password and is never
+  committed. Course full names are placeholders, since the docs give only codes (!32, open).
+
+### Interpretations where the spec was silent or open
+
+- **Mastery (F2).** A node's colour is the band of the student's latest scored answer on a
+  question about that node (`not_yet` if none). A feature's band is the lowest band among its
+  asked nodes. Answers from active and ended sessions both count. Mastery is recomputed on each
+  scored answer and on `/end`, and after an instructor changes a band (!31, open).
+- **Summaries (F3).** A feature's model summary is returned only after the student has a scored
+  answer in that feature. Nodes carry no model text (!25).
+- **`__main__` blocks (F4)** are symbols named `<module>.__main__`, kind `function`, entry kind
+  `main` (!9, !10).
+- **Errors (F5).** `repos.error` is `{"fatal": str | null, "parse_errors": [{"path", "message"}]}`.
+- **Not scored (F6)** is `answers.band IS NULL`. A follow-up is a new verified `questions` row,
+  linked through `answers.parent_answer_id`.
+- **Worker queue (F7).** The `repos` table is the queue, polled every 2 s with
+  `SELECT ... FOR UPDATE SKIP LOCKED`.
+- **Databases (F8).** Unit tests run on SQLite; Compose and production use MySQL 8. Only
+  portable column types are used.
+- **Security fixture (F10)** is a generator script, so no secret-shaped value is in git.
+- **Test repos (F11)** are Arjun's, Vincent's and Saeed's earlier course projects plus the
+  synthetic fixture. Ben's project is not used, so the extractor's author writes no key it is
+  graded against.
+- **Purity (F12).** `symbols.is_pure` is `false`; the purity check exists only for the tracer.
+- **Review Path (F13).** Time estimates: `weak` 8 min, `not_yet` 6 min, `partial` 4 min;
+  `strong` is left out. Weakest first, ties by call order, cut at the budget.
+- **Feature Graph extraction (F15)** *(open, !10)*. Also counted as routes: `.head`,
+  `.options` and `.api_route`; Typer's `@app.command` counts as a CLI entry. Test files
+  (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) are not searched for entry points, and
+  cannot change a route's prefix. Calls inside nested functions and lambdas count as calls of the
+  enclosing function; `cls()` and `super().method()` stay unresolved. `import pkg.mod` resolves
+  even without `pkg/__init__.py`. If `a/b.py` and `a/b/__init__.py` both exist, the package wins
+  and `a/b.py` is listed as a parse error. Files nested too deeply to analyse, and definitions
+  whose qualified name is over 512 characters, are listed as parse errors instead of failing the
+  upload.
+- **Scrub report (F17).** "Redaction counts per file" is read as the files that had at least one
+  redaction: `GET /repos/{id}` lists only those (!21).
+
+### Cuts and stretch goals
+
+- No cut from the work plan's cut order (section 6) has been decided as of Dec 6. xAPI logging
+  (should-have, cut 1) is not built yet; if it is still missing on Dec 7 it is recorded here as
+  cut.
+- The stretch goals (Runtime Tracer, AI code reviewer for instructors) were not started. They
+  were gated on the Dec 6 must-have checkpoint. So `symbols.is_pure` stays `false` (F12), the
+  `trace_runs` table and the 2 stretch endpoints are not built, and the scope counts below are
+  the must-have ones.
