@@ -746,3 +746,17 @@ def test_spec_must_be_text(world, data, code):
     r = post_spec(world, rid, data)
     assert r.status_code == 400 and r.json()["code"] == code
     assert stored_spec(world, rid) is None
+
+
+def test_the_real_app_serves_every_repo_route(world, client_as):
+    # The tests above mount the router on their own app; this checks app.main mounts it too.
+    from app.main import app
+
+    served = app.openapi()["paths"]  # app.routes nests included routers, so use the schema
+    for route in repos.router.routes:
+        for method in route.methods:
+            assert method.lower() in served.get("/api" + route.path, {}), (method, route.path)
+    assert TestClient(app).get("/api/repos").status_code == 401
+    res = client_as("s1").get("/api/repos")
+    assert res.status_code == 200
+    assert res.json() == []
