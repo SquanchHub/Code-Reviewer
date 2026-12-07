@@ -22,6 +22,13 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 MAX_FOLLOW = 8  # re-export hops followed when resolving an imported name
+MAX_QUALNAME = 512  # symbols.qualname is VARCHAR(512); MySQL refuses longer names
+TOO_DEEP = "too deeply nested to analyse"
+
+
+def join(prefix: str, name: str) -> str:
+    """Dotted name; a root-level `__init__.py` has the empty module name, so no leading dot."""
+    return f"{prefix}.{name}" if prefix else name
 
 
 @dataclass
@@ -43,7 +50,7 @@ class Binding:
 
     kind: str  # "module" (import a.b as x) or "from" (from base import name)
     base: str  # module path, already made absolute
-    name: str = ""
+    name: str = ""  # "from": the imported name; "module": the full dotted path of `import a.b`
 
 
 @dataclass
@@ -102,17 +109,19 @@ def _block_statements(body: list[ast.stmt]):
                 yield from _block_statements(inner)
         for handler in getattr(stmt, "handlers", []) or []:
             yield from _block_statements(handler.body)
+        for case in getattr(stmt, "cases", []) or []:  # match statements
+            yield from _block_statements(case.body)
 
 
 def _collect_symbols(module: Module, out: dict[str, Sym]) -> None:
     def visit(body: list[ast.stmt], prefix: str, owner: str | None) -> None:
         for stmt in _block_statements(body):
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                q = f"{prefix}.{stmt.name}"
+                q = join(prefix, stmt.name)
                 out[q] = Sym(q, module.path, module.name, "method" if owner else "function",
                              stmt.lineno, stmt.end_lineno or stmt.lineno, stmt, owner)  # fmt: skip
             elif isinstance(stmt, ast.ClassDef):
-                q = f"{prefix}.{stmt.name}"
+                q = join(prefix, stmt.name)
                 out[q] = Sym(q, module.path, module.name, "class",
                              stmt.lineno, stmt.end_lineno or stmt.lineno, stmt, owner)  # fmt: skip
                 visit(stmt.body, q, q)
@@ -120,7 +129,7 @@ def _collect_symbols(module: Module, out: dict[str, Sym]) -> None:
     visit(module.tree.body, module.name, None)
     for stmt in module.tree.body:
         if is_main_guard(stmt):
-            q = f"{module.name}.__main__"
+            q = join(module.name, "__main__")
             out[q] = Sym(q, module.path, module.name, "function", stmt.lineno,
                          stmt.end_lineno or stmt.lineno, stmt, is_main_block=True)  # fmt: skip
 
@@ -146,7 +155,9 @@ def _collect_bindings(module: Module) -> None:
                     local = a.asname
                 else:
                     local = a.name.split(".")[0]
-                    binding = Binding("module", local)
+                    # `import pkg.util` binds `pkg`; the full path is kept so `pkg` can act as
+                    # a namespace when there is no pkg/__init__.py.
+                    binding = Binding("module", local, a.name if "." in a.name else "")
                 module.bindings.setdefault(local, binding)
         elif isinstance(node, ast.ImportFrom):
             base = _absolute(module, node.level, node.module)
@@ -163,26 +174,43 @@ def _collect_bindings(module: Module) -> None:
 
 
 def parse_repo(files: dict[str, str]) -> ParsedRepo:
-    """Parse every `.py` file. Files that don't parse are reported (F5) and skipped."""
+    """Parse every `.py` file. Files that can't be analysed are reported (F5) and skipped: syntax
+    errors, null bytes, and code nested so deeply that `ast` runs out of recursion or memory
+    (repos are untrusted input, so one such file must not stop the rest)."""
     modules: dict[str, Module] = {}
     symbols: dict[str, Sym] = {}
     errors: list[dict] = []
-    for path in sorted(files):
-        if not path.endswith(".py"):
+    paths = [p for p in sorted(files) if p.endswith(".py")]
+    packages = {module_name(p)[0] for p in paths if module_name(p)[1]}
+    for path in paths:
+        name, is_package = module_name(path)
+        if not is_package and name in packages:  # like Python: a/b/__init__.py wins over a/b.py
+            init = path[: -len(".py")] + "/__init__.py"
+            errors.append({"path": path, "message": f"skipped: shadowed by the package {init}"})
             continue
         try:
             tree = ast.parse(files[path], filename=path)
+            module = Module(name, path, tree, is_package)
+            _collect_bindings(module)
+            found: dict[str, Sym] = {}
+            _collect_symbols(module, found)
         except SyntaxError as exc:
             errors.append({"path": path, "message": f"line {exc.lineno}: {exc.msg}"})
             continue
         except ValueError as exc:  # e.g. null bytes
             errors.append({"path": path, "message": str(exc)})
             continue
-        name, is_package = module_name(path)
-        module = Module(name, path, tree, is_package)
-        _collect_bindings(module)
+        except (RecursionError, MemoryError):
+            errors.append({"path": path, "message": f"skipped: {TOO_DEEP}"})
+            continue
+        long_names = [q for q in found if len(q) > MAX_QUALNAME]
+        for q in long_names:
+            del found[q]
+        if long_names:
+            errors.append({"path": path, "message": f"{len(long_names)} definition(s) skipped: "
+                           f"qualified name over {MAX_QUALNAME} characters"})  # fmt: skip
         modules[name] = module
-        _collect_symbols(module, symbols)
+        symbols.update(found)
     return ParsedRepo(modules, symbols, errors)
 
 
@@ -193,7 +221,7 @@ def parse_repo(files: dict[str, str]) -> ParsedRepo:
 class Ref:
     """A resolved name: a repo module, a repo symbol, or a module-level variable."""
 
-    kind: str  # "module" | "symbol" | "var"
+    kind: str  # "module" | "symbol" | "var" | "namespace" (a package without __init__.py)
     target: str  # module name, symbol qualname, or module name for a var
     name: str = ""  # var name when kind == "var"
 
@@ -230,7 +258,7 @@ class Resolver:
         """What `name` means at the top level of repo module `module`."""
         if depth > MAX_FOLLOW or module not in self.repo.modules:
             return None
-        q = f"{module}.{name}"
+        q = join(module, name)
         if q in self.repo.symbols and not self.repo.symbols[q].is_main_block:
             return Ref("symbol", q)
         mod = self.repo.modules[module]
@@ -247,7 +275,11 @@ class Resolver:
     def resolve_binding(self, binding: Binding, importer: str, depth: int = 0) -> Ref | None:
         if binding.kind == "module":
             target = self.find_module(binding.base, importer)
-            return Ref("module", target) if target else None
+            if target:
+                return Ref("module", target)
+            # `import pkg.util` with no pkg/__init__.py: `pkg` is a namespace package. Only for
+            # dotted imports, so `import json; json.loads()` never matches a repo module.
+            return Ref("namespace", binding.base) if binding.name else None
         # Like Python: a name defined (or imported) in the package wins over a submodule. The
         # package itself may not exist as a file (a namespace package without __init__.py).
         base = self.find_module(binding.base, importer) if binding.base else None
@@ -260,6 +292,13 @@ class Resolver:
         return Ref("module", sub) if sub else None
 
     def attribute(self, ref: Ref, attr: str) -> Ref | None:
+        if ref.kind == "namespace":
+            full = f"{ref.target}.{attr}"
+            sub = self.find_module(full, "")
+            if sub:
+                return Ref("module", sub)
+            deeper = any(f".{m}.".find(f".{full}.") >= 0 for m in self.repo.modules)
+            return Ref("namespace", full) if deeper else None
         if ref.kind == "module":
             return self.lookup(ref.target, attr)
         if ref.kind == "symbol" and self.repo.symbols[ref.target].kind == "class":

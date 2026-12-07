@@ -18,9 +18,19 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 
-from app.graph.parse import ParsedRepo, Ref, Sym
+from app.graph.parse import TOO_DEEP, ParsedRepo, Ref, Sym
 
 MAX_CALLEE_TEXT = 500
+DEEP_TEXT = "<expression too deep>"
+
+
+def callee_text(func: ast.expr) -> str:
+    """`ast.unparse` of the callee, cut to MAX_CALLEE_TEXT. `unparse` recurses, so an expression
+    that parsed but is too deep for it gets a placeholder instead of crashing the extraction."""
+    try:
+        return ast.unparse(func)[:MAX_CALLEE_TEXT]
+    except RecursionError:
+        return DEEP_TEXT
 
 
 @dataclass(frozen=True)
@@ -97,20 +107,32 @@ def resolve_call(repo: ParsedRepo, sym: Sym, func: ast.expr, local: set[str]) ->
     return ref.target
 
 
+def _symbol_edges(repo: ParsedRepo, sym: Sym) -> list[Edge]:
+    edges: list[Edge] = []
+    local = _local_names(sym)
+    seen: set[tuple[str, int]] = set()
+    calls = [n for n in _body_nodes(sym) if isinstance(n, ast.Call)]
+    for call in sorted(calls, key=lambda c: (c.lineno, c.col_offset)):
+        callee = resolve_call(repo, sym, call.func, local)
+        text = callee_text(call.func)
+        key = (callee or "\0" + text, call.lineno)
+        if key in seen:
+            continue
+        seen.add(key)
+        edges.append(Edge(sym.qualname, callee, text, call.lineno))
+    return edges
+
+
 def extract_edges(repo: ParsedRepo) -> list[Edge]:
+    """Every symbol's calls. A symbol too deep to analyse keeps no edges and is reported in
+    `repo.parse_errors`; the other symbols are unaffected."""
     edges: list[Edge] = []
     for sym in repo.symbols.values():
         if sym.kind == "class":
             continue
-        local = _local_names(sym)
-        seen: set[tuple[str, int]] = set()
-        calls = [n for n in _body_nodes(sym) if isinstance(n, ast.Call)]
-        for call in sorted(calls, key=lambda c: (c.lineno, c.col_offset)):
-            callee = resolve_call(repo, sym, call.func, local)
-            text = ast.unparse(call.func)[:MAX_CALLEE_TEXT]
-            key = (callee or "\0" + text, call.lineno)
-            if key in seen:
-                continue
-            seen.add(key)
-            edges.append(Edge(sym.qualname, callee, text, call.lineno))
+        try:
+            edges += _symbol_edges(repo, sym)
+        except (RecursionError, MemoryError):
+            msg = f"calls in {sym.qualname[-200:]} skipped: {TOO_DEEP}"
+            repo.parse_errors.append({"path": sym.path, "message": msg})
     return edges

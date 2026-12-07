@@ -416,3 +416,131 @@ def test_build_graph_refuses_once_the_repo_has_review_sessions(db):
     db.rollback()
     after = {model: db.scalar(select(func.count()).select_from(model)) for model in before}
     assert after == before and before[m.Symbol] > 0
+
+
+# ---------------------------------------------------------------------------- review of !10
+
+
+def test_deeply_nested_file_is_a_parse_error_and_the_rest_still_extracts():
+    deep = "x = " + "+".join(["a"] * 20000) + "\n"  # too deep for ast.parse
+    ok = repo(**{"ok.py": "def f():\n    g()\n\ndef g():\n    pass\n"})
+    g = extract_graph(ok | {"deep.py": deep})
+    assert ("ok.f", "ok.g") in {(e.caller, e.callee) for e in g.edges}
+    assert [e["path"] for e in g.parse_errors] == ["deep.py"]
+    assert "too deeply nested" in g.parse_errors[0]["message"]
+
+
+def test_callee_too_deep_to_unparse_becomes_a_placeholder(monkeypatch):
+    import ast
+
+    from app.graph import edges
+
+    def deep_unparse(node):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(ast, "unparse", deep_unparse)
+    g = extract_graph(repo(**{"a.py": "def f():\n    lib.call()\n"}))
+    assert [(e.caller, e.callee_text) for e in g.edges] == [("a.f", edges.DEEP_TEXT)]
+    assert g.parse_errors == []
+
+
+def test_symbol_too_deep_to_analyse_keeps_no_edges_and_is_reported(monkeypatch):
+    from app.graph import edges
+
+    real = edges._symbol_edges
+
+    def flaky(repo_, sym):
+        if sym.qualname == "a.bad":
+            raise RecursionError
+        return real(repo_, sym)
+
+    monkeypatch.setattr(edges, "_symbol_edges", flaky)
+    src = "def bad():\n    good()\n\ndef good():\n    helper()\n\ndef helper():\n    pass\n"
+    g = extract_graph(repo(**{"a.py": src}))
+    assert {(e.caller, e.callee) for e in g.edges} == {("a.good", "a.helper")}
+    assert g.parse_errors[0]["path"] == "a.py" and "a.bad" in g.parse_errors[0]["message"]
+
+
+@pytest.mark.parametrize("with_init", [True, False], ids=["package", "namespace package"])
+def test_import_of_a_submodule_resolves_with_or_without_init(with_init):
+    files = {
+        "pkg/util.py": "def helper():\n    pass\n",
+        "main.py": "import pkg.util\n\ndef run():\n    pkg.util.helper()\n",
+    }
+    if with_init:
+        files["pkg/__init__.py"] = ""
+    assert ("main.run", "pkg.util.helper", 4) in resolved(repo(**files))
+
+
+def test_plain_import_of_an_outside_module_never_matches_a_repo_module():
+    files = repo(**{
+        "app/json/loads.py": "def x():\n    pass\n",
+        "main.py": "import json\n\ndef run():\n    json.loads('{}')\n",
+    })  # fmt: skip
+    assert resolved(files) == set()
+
+
+def test_a_test_file_cannot_change_a_route_prefix():
+    files = repo(**{
+        "aaa_tests/test_routes.py": """
+            from fastapi import FastAPI
+            from app.api import router
+            t = FastAPI()
+            t.include_router(router, prefix="/zzz")
+        """,
+        "app/api.py": """
+            from fastapi import APIRouter
+            router = APIRouter()
+
+            @router.get("/x")
+            def x():
+                pass
+        """,
+        "app/main.py": """
+            from fastapi import FastAPI
+            from app.api import router
+            app = FastAPI()
+            app.include_router(router, prefix="/api")
+        """,
+    })  # fmt: skip
+    assert entries(files)["app.api.x"][2] == "GET /api/x"
+
+
+def test_root_init_gives_names_without_a_leading_dot():
+    g = extract_graph(repo(**{"__init__.py": "def f():\n    pass\n"}))
+    assert set(g.parsed.symbols) == {"f"}
+
+
+def test_package_wins_over_a_module_with_the_same_name():
+    g = extract_graph(repo(**{
+        "a/b.py": "def from_module():\n    pass\n",
+        "a/b/__init__.py": "def from_package():\n    pass\n",
+    }))  # fmt: skip
+    assert set(g.parsed.symbols) == {"a.b.from_package"}
+    assert g.parse_errors == [
+        {"path": "a/b.py", "message": "skipped: shadowed by the package a/b/__init__.py"}
+    ]
+
+
+def test_functions_defined_inside_a_match_block_are_symbols():
+    src = """
+        match MODE:
+            case "fast":
+                def run():
+                    pass
+            case _:
+                def run_slow():
+                    pass
+    """
+    g = extract_graph(repo(**{"m.py": src}))
+    assert {"m.run", "m.run_slow"} <= set(g.parsed.symbols)
+
+
+def test_qualname_over_512_characters_is_skipped_and_reported():
+    long_dir = "/".join(["d" * 60] * 9)  # module name alone is over 512 characters
+    g = extract_graph(repo(**{
+        f"{long_dir}/mod.py": "def f():\n    pass\n",
+        "short.py": "def g():\n    pass\n",
+    }))  # fmt: skip
+    assert set(g.parsed.symbols) == {"short.g"}
+    assert "over 512 characters" in g.parse_errors[0]["message"]

@@ -72,12 +72,15 @@ class _Apps:
         self.repo = repo
         self.own_prefix: dict[tuple[str, str], str] = {}
         self.parents: dict[tuple[str, str], list[tuple[tuple[str, str], str]]] = {}
-        for mod in repo.modules.values():
+        # Test files are skipped here too: a test that mounts the router at another prefix
+        # must not change the real route's label.
+        modules = [mod for mod in repo.modules.values() if not is_test_path(mod.path)]
+        for mod in modules:
             for name, value in mod.assigns.items():
                 if isinstance(value, ast.Call) and _call_name(value) in APP_CONSTRUCTORS:
                     prefix = _str_arg(value, 99, "prefix", "url_prefix") or ""
                     self.own_prefix[(mod.name, name)] = prefix
-        for mod in repo.modules.values():
+        for mod in modules:
             for node in ast.walk(mod.tree):
                 if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                     continue
@@ -109,7 +112,8 @@ class _Apps:
         mounts = self.parents.get(var)
         if not mounts or depth > 5:
             return own
-        parent, prefix = mounts[0]
+        # Prefer a mount on an app or router we could resolve over one on an unknown object.
+        parent, prefix = next((mt for mt in mounts if mt[0] != ("", "")), mounts[0])
         above = self.full_prefix(parent, depth + 1) if parent != ("", "") else ""
         return above + prefix + own
 

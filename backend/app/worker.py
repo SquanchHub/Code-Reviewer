@@ -6,8 +6,9 @@ The queue is the `repos` table (F7): every 2 s, claim one `queued` repo with
 1. `scrubbing`: read `UPLOAD_DIR/<repo_id>.zip` safely (`app.ingest.unzip`, spec limits plus F9
    and F16), scrub every text file (`app.ingest.scrub`) and store it in `repo_files` with its
    redaction count. Binary files are not stored. Only scrubbed text is ever written.
-2. `parsing`: the parsing stage (`_parse_stage`), then `ready` with
-   `error = {"fatal": null, "parse_errors": []}` (F5).
+2. `parsing`: build the Feature Graph from the stored files (`app.graph.build.build_graph`, B-5),
+   then the model stages; then `ready` with `error = {"fatal": null, "parse_errors": [...]}`,
+   listing the files the graph could not analyse (F5).
 
 A rejected upload (`UnzipError`) ends as `failed` with its message in `error.fatal`, which the
 student sees. Any other exception also ends as `failed`, with a generic message; the log gets
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app import models as m
 from app.ai import pipeline
+from app.graph.build import build_graph
 from app.graph.citations import split_lines
 from app.ingest.scrub import scrub_files
 from app.ingest.storage import upload_path
@@ -65,9 +67,9 @@ def run_once(db: Session, upload_dir: str | Path | None = None) -> bool:
         _scrub_stage(db, repo, zip_path)
         repo.status = m.RepoStatus.parsing
         db.commit()
-        _parse_stage(db, repo_id)
+        parse_errors = _parse_stage(db, repo_id)
         repo.status = m.RepoStatus.ready
-        repo.error = {"fatal": None, "parse_errors": []}
+        repo.error = {"fatal": None, "parse_errors": parse_errors}
         db.commit()
     except UnzipError as exc:
         _fail(db, repo_id, str(exc))
@@ -103,10 +105,13 @@ def _scrub_stage(db: Session, repo: m.Repo, zip_path: Path) -> None:
     repo.file_count = len(texts)
 
 
-def _parse_stage(db: Session, repo_id: int) -> None:
-    """Graph extraction (B-5, `app.graph.build.build_graph`) joins here when that MR merges.
-    Then the model stages, which never raise (workplan §4.2)."""
+def _parse_stage(db: Session, repo_id: int) -> list[dict]:
+    """Build the Feature Graph, then run the model stages, which never raise (workplan §4.2).
+    Returns the graph's parse errors (F5)."""
+    graph = build_graph(db, repo_id)
+    db.commit()  # the graph is kept even if a model stage fails later
     pipeline.run_model_stages(db, repo_id)
+    return graph.parse_errors
 
 
 def _fail(db: Session, repo_id: int, message: str) -> None:
