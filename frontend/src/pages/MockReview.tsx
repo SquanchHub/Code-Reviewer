@@ -11,6 +11,18 @@ import Card from "../components/Card.tsx";
 import CitationChip from "../components/CitationChip.tsx";
 import { type ClockSync, formatClock, useRemainingSeconds } from "./review/clock.ts";
 import { clearDraft, clearSessionDrafts, readDraft, writeDraft } from "./review/drafts.ts";
+import {
+  ANSWERED_ELSEWHERE,
+  AUTO_ENDED,
+  type Action,
+  type FollowUpCheck,
+  SCORED_BUT_LOST,
+  autoEndDecision,
+  canAutoEnd,
+  endFailureText,
+  lostOutcome,
+  planActionError,
+} from "./review/flow.ts";
 import { QUESTION_TYPE_LABEL } from "./review/labels.ts";
 import ScoreFeedback, { type DisputeState } from "./review/ScoreFeedback.tsx";
 
@@ -21,7 +33,12 @@ import ScoreFeedback, { type DisputeState } from "./review/ScoreFeedback.tsx";
 // explanation is shown only from the POST /answers response; GET /sessions never carries one.
 // A reload resumes from GET /sessions/{sid}: the pending question (and a draft of the answer
 // kept in sessionStorage) comes back. Scored answers are kept in memory under "Earlier answers in
-// this session"; no endpoint returns them again, so they don't survive a reload.
+// this session"; no endpoint returns them again, so they don't survive a reload. (A
+// GET /sessions/{sid}/answers with each answer's feedback and open dispute is a backend dependency.)
+//
+// Mastery is recomputed only by /end, so scored answers reach the readiness report when the review
+// ends. Once time is up and no question is pending, in flight or possibly waiting as a follow-up,
+// the page checks GET /sessions and ends the review itself, at most once (see review/flow.ts).
 
 /** The question on screen, as GET /sessions `current` or POST /next gave it. */
 interface Asked {
@@ -41,8 +58,6 @@ type Stage =
    */
   | { kind: "feedback"; asked: Asked; answerText: string; result: AnswerResult; followUp: FollowUpCheck };
 
-type FollowUpCheck = boolean | "checking" | "unknown";
-
 /** A scored answer, as POST /answers returned it. Only this page has it (see M2 in the S-6 review). */
 interface Scored {
   asked: Asked;
@@ -53,11 +68,11 @@ interface Scored {
 /** Tries of the follow-up check after scoring (the first, then after 1 s and 2 s). */
 const FOLLOW_UP_CHECKS = 3;
 
-type Action = "next" | "answer" | "end";
-
 type Notice =
   | { kind: "outage"; retry: Action }
   | { kind: "network"; retry: Action }
+  /** /end failed or may have failed; `text` says which (endFailureText). */
+  | { kind: "end"; text: string }
   | { kind: "info"; text: string }
   | { kind: "error"; text: string; error: ApiError };
 
@@ -65,7 +80,13 @@ type LoadState =
   | { status: "loading" }
   | { status: "error"; error: ApiError }
   | { status: "live" }
-  | { status: "ended" };
+  /** Ended before this page loaded, or elsewhere: no feedback to show. */
+  | { status: "ended" }
+  /** Ended automatically while this page was open: its feedback and disputes stay on screen. */
+  | { status: "closed" };
+
+/** The automatic end: "armed" until tried; "sent" once /end went out (never again); "off" after a failed check. */
+type AutoEnd = "armed" | "checking" | "sent" | "off";
 
 export default function MockReview() {
   const { sessionId } = useParams();
@@ -112,6 +133,12 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
   const alive = useRef(true);
   const answeredRef = useRef(0);
   const syncSeq = useRef(0);
+  const autoEnd = useRef<AutoEnd>("armed");
+  // Read by the automatic end, which decides after an await.
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const serverTimeUpRef = useRef(serverTimeUp);
+  serverTimeUpRef.current = serverTimeUp;
   const questionRef = useRef<HTMLHeadingElement>(null);
   const feedbackRef = useRef<HTMLHeadingElement>(null);
   const answerRef = useRef<HTMLTextAreaElement>(null);
@@ -127,7 +154,7 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
     setAnswered(s.answered);
     if (s.status === "ended") {
       clearSessionDrafts(userId, sessionId);
-      setLoad({ status: "ended" });
+      setLoad((l) => (l.status === "closed" ? l : { status: "ended" }));
     }
   }, [userId, sessionId]);
 
@@ -240,6 +267,7 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
     settle("unknown");
   };
 
+  /** The "End review" button: /end, then the readiness report. */
   const end = async () => {
     if (busy.current) return;
     busy.current = "end";
@@ -248,9 +276,7 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
     try {
       const ended = await endSession(sessionId);
       if (!alive.current) return;
-      clearSessionDrafts(userId, sessionId);
-      navigate(`/repos/${ended.repo_id}/report`, { replace: true });
-      return;
+      onEnded(ended.repo_id, false);
     } catch (err) {
       if (alive.current) await onActionError(toApiError(err), "end");
     } finally {
@@ -261,15 +287,81 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
     }
   };
 
-  async function onActionError(error: ApiError, action: Action, asked?: Asked): Promise<void> {
-    // 401 is handled app-wide (the client drops the user and the router goes to /login).
-    if (error.status === 401) return;
-    if (error.status === 404) {
-      setLoad({ status: "error", error });
+  /**
+   * Time is up and nothing is pending on this page: ask the server, then /end at most once. A
+   * question the server still has pending (a lost /next reply, a follow-up) is shown, not ended.
+   */
+  const autoEndReview = async () => {
+    if (busy.current || autoEnd.current !== "armed") return;
+    busy.current = "end";
+    autoEnd.current = "checking";
+    setPending("end");
+    try {
+      const s = await resync();
+      if (!alive.current) return;
+      const decision = s === null ? null : autoEndDecision(s, serverTimeUpRef.current);
+      if (s === null || decision === null) {
+        // GET failed (or was superseded): don't end blind, and don't loop. The End button still works.
+        autoEnd.current = "off";
+        setNotice({ kind: "end", text: endFailureText(true, "not_done") });
+        return;
+      }
+      if (decision === "ended") return; // applySession already shows the ended review.
+      if (decision !== "end") {
+        // Not ended: a question is pending, or the clock was ahead (the resync just corrected it).
+        autoEnd.current = "armed";
+        if (decision === "pending_question") showServerQuestion(s);
+        return;
+      }
+      autoEnd.current = "sent";
+      setAnnouncement("Time's up. Ending the review…");
+      try {
+        const ended = await endSession(sessionId);
+        if (alive.current) onEnded(ended.repo_id, true);
+      } catch (err) {
+        if (alive.current) await onActionError(toApiError(err), "end", undefined, true);
+      }
+    } finally {
+      if (alive.current) {
+        busy.current = null;
+        setPending(null);
+      }
+    }
+  };
+
+  /** /end worked (or a resync showed it had). Manual: go to the report. Automatic: stay, so feedback can still be read and disputed. */
+  function onEnded(endedRepoId: number, auto: boolean) {
+    clearSessionDrafts(userId, sessionId);
+    if (!auto) {
+      navigate(`/repos/${endedRepoId}/report`, { replace: true });
       return;
     }
-    switch (error.code) {
-      case "model_unavailable":
+    setRepoId(endedRepoId);
+    setConfirmEnd(false);
+    setNotice((n) => (n?.kind === "info" ? n : null));
+    setLoad({ status: "closed" });
+    setAnnouncement(AUTO_ENDED);
+  }
+
+  /** The server has a pending question the page isn't showing: a follow-up to the answer on screen, or another. */
+  function showServerQuestion(s: Session) {
+    const st = stageRef.current;
+    if (st.kind === "feedback" && s.current?.parent_answer_id === st.result.answer_id) {
+      setStage({ ...st, followUp: true });
+    } else if (st.kind !== "answering") {
+      adoptServerQuestion(s);
+    }
+  }
+
+  async function onActionError(error: ApiError, action: Action, asked?: Asked, auto = false): Promise<void> {
+    const plan = planActionError(error, action);
+    switch (plan.kind) {
+      case "ignore":
+        return;
+      case "not_found":
+        setLoad({ status: "error", error });
+        return;
+      case "outage":
         setNotice({ kind: "outage", retry: action });
         return;
       case "session_ended":
@@ -283,44 +375,42 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
         setStage((st) => (st.kind === "feedback" ? { ...st, followUp: false } : st));
         void resync();
         return;
-      case "no_questions_left":
+      case "exhausted":
         setExhausted(true);
         return;
-      case "not_current_question": {
+      case "not_current": {
         const s = await resync();
         if (s === null || s.status === "ended") return;
         adoptServerQuestion(s, asked);
-        setNotice({
-          kind: "info",
-          text:
-            "That question was already answered, in another tab or by an earlier submit whose reply didn't " +
-            "arrive. It counts toward your readiness report, but its feedback can't be shown on this page. " +
-            "This is where your review is now.",
-        });
+        setNotice({ kind: "info", text: ANSWERED_ELSEWHERE });
         return;
       }
-    }
-    if (action === "answer" && asked && isLostResponse(error)) {
-      // The answer may have reached the server and been scored. The session's pending question tells us.
-      const s = await resync();
-      if (s !== null && s.status === "active" && s.current?.question.id !== asked.question.id) {
-        adoptServerQuestion(s, asked);
-        setNotice({
-          kind: "info",
-          text:
-            "Your answer reached Viva and was scored, but the result didn't come back to this page, so its " +
-            "band, evidence and explanation can't be shown or disputed here. It still counts toward your " +
-            "readiness report.",
-        });
+      case "network":
+        setNotice({ kind: "network", retry: action });
         return;
-      }
-      if (s?.status === "ended") return;
+      case "failed":
+        setNotice({ kind: "error", text: plan.text, error });
+        return;
+      case "check_session":
+        break;
     }
-    if (isLostResponse(error)) {
-      setNotice({ kind: "network", retry: action });
+    // No usable response: the request may have reached the server. The session tells us.
+    const s = await resync();
+    if (!alive.current) return;
+    if (action === "end") {
+      const outcome = lostOutcome("end", s);
+      if (outcome === "done" && s !== null) onEnded(s.repo_id, auto);
+      else setNotice({ kind: "end", text: endFailureText(auto, outcome === "unknown" ? "unknown" : "not_done") });
       return;
     }
-    setNotice({ kind: "error", text: actionErrorText(action, error), error });
+    const outcome = action === "answer" && asked ? lostOutcome("answer", s, asked.question.id) : "unknown";
+    if (outcome === "ended") return; // applySession already shows the ended review.
+    if (outcome === "done" && s !== null) {
+      adoptServerQuestion(s, asked);
+      setNotice({ kind: "info", text: SCORED_BUT_LOST });
+      return;
+    }
+    setNotice({ kind: "network", retry: action });
   }
 
   /** Show the server's pending question (or none) after the page fell out of step with it. */
@@ -410,9 +500,27 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
   useEffect(() => {
     if (lastMinute) setAnnouncement("One minute left in this review.");
   }, [lastMinute]);
+  const questionOnScreen = stage.kind === "answering";
   useEffect(() => {
-    if (timeUp && load.status === "live") setAnnouncement("Time's up. You can finish the question on screen, then end the review.");
+    if (timeUp && load.status === "live") {
+      setAnnouncement(questionOnScreen ? "Time's up. You can finish the question on screen, then end the review." : "Time's up.");
+    }
+    // Only when time runs out (or the page loads with it gone), not on every later question.
   }, [timeUp, load.status]);
+
+  // End the review once time is up and nothing is pending (checked again on the server first).
+  const autoEndReady = canAutoEnd({
+    live: load.status === "live",
+    timeUp,
+    busy: pending !== null,
+    stage: stage.kind,
+    followUp: stage.kind === "feedback" ? stage.followUp : undefined,
+  });
+  const autoEndRef = useRef(autoEndReview);
+  autoEndRef.current = autoEndReview;
+  useEffect(() => {
+    if (autoEndReady) void autoEndRef.current();
+  }, [autoEndReady]);
 
   // ---- Render ----
 
@@ -490,6 +598,8 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
   const unseen = Math.max(0, answered - history.length);
   const unanswered = stage.kind === "answering";
   const answering = pending === "answer";
+  // Ended automatically on this page: feedback and disputes stay, the review controls go.
+  const closed = load.status === "closed";
 
   return (
     <>
@@ -516,11 +626,28 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
 
       {notice && <NoticeBanner notice={notice} disabled={pending !== null} onRetry={retry} onDismiss={() => setNotice(null)} />}
 
-      {stage.kind === "idle" && (
+      {closed && (
+        <div className="banner banner-info">
+          <p>
+            <strong>This review has ended.</strong> {AUTO_ENDED}
+          </p>
+          {repoId !== null && (
+            <Link className="btn" to={`/repos/${repoId}/report`}>
+              See the readiness report
+            </Link>
+          )}
+        </div>
+      )}
+
+      {stage.kind === "idle" && !closed && (
         <Card>
           {pending === "next" ? (
             <p className="muted" role="status">
               <span className="spinner" aria-hidden="true" /> The reviewer is choosing a question…
+            </p>
+          ) : pending === "end" && timeUp ? (
+            <p className="muted">
+              <span className="spinner" aria-hidden="true" /> Time's up. Ending the review…
             </p>
           ) : exhausted ? (
             <>
@@ -635,7 +762,7 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
                 />
               )}
               <div className="button-row">
-                {(followUpMaybe || canAskNew) && (
+                {!closed && (followUpMaybe || canAskNew) && (
                   <button type="button" className="btn" disabled={pending !== null} onClick={() => void ask()}>
                     {pending === "next"
                       ? "Loading the question…"
@@ -653,10 +780,10 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
                   {canAskNew ? "Next question" : "Continue"} asks again and shows it if there is one.
                 </p>
               )}
-              {stage.followUp === false && exhausted && (
+              {stage.followUp === false && exhausted && !closed && (
                 <p className="muted">That was the last question Viva has for this review.</p>
               )}
-              {stage.followUp === false && !exhausted && timeUp && (
+              {stage.followUp === false && !exhausted && timeUp && !closed && (
                 <p className="muted">Time's up. End the review to update your readiness report.</p>
               )}
             </>
@@ -664,42 +791,45 @@ function ReviewSession({ sessionId }: { sessionId: number }) {
         </Card>
       )}
 
-      <div className="review-footer">
-        {confirmEnd ? (
-          <div className="confirm-end" role="group" aria-label="Confirm ending the review">
-            <p>End now? The question on screen hasn't been answered, so it won't be scored.</p>
-            <div className="button-row">
-              <button type="button" className="btn" disabled={pending !== null} onClick={() => void end()}>
-                End review
-              </button>
-              <button type="button" className="btn ghost" onClick={() => setConfirmEnd(false)}>
-                Keep going
-              </button>
+      {!closed && (
+        <div className="review-footer">
+          {confirmEnd ? (
+            <div className="confirm-end" role="group" aria-label="Confirm ending the review">
+              <p>End now? The question on screen hasn't been answered, so it won't be scored.</p>
+              <div className="button-row">
+                <button type="button" className="btn" disabled={pending !== null} onClick={() => void end()}>
+                  End review
+                </button>
+                <button type="button" className="btn ghost" onClick={() => setConfirmEnd(false)}>
+                  Keep going
+                </button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className={timeUp || exhausted ? "btn" : "btn ghost"}
-            disabled={pending !== null}
-            aria-describedby={pending === "next" || pending === "answer" ? ids.endNote : undefined}
-            onClick={() => (unanswered ? setConfirmEnd(true) : void end())}
-          >
-            {pending === "end" ? "Ending…" : "End review → readiness report"}
-          </button>
-        )}
-        {(pending === "next" || pending === "answer") && (
-          <p id={ids.endNote} className="muted">
-            You can end the review once the reviewer has finished.
-          </p>
-        )}
-      </div>
+          ) : (
+            <button
+              type="button"
+              className={timeUp || exhausted ? "btn" : "btn ghost"}
+              disabled={pending !== null}
+              aria-describedby={pending === "next" || pending === "answer" ? ids.endNote : undefined}
+              onClick={() => (unanswered ? setConfirmEnd(true) : void end())}
+            >
+              {pending === "end" ? "Ending…" : "End review → readiness report"}
+            </button>
+          )}
+          {(pending === "next" || pending === "answer") && (
+            <p id={ids.endNote} className="muted">
+              You can end the review once the reviewer has finished.
+            </p>
+          )}
+        </div>
+      )}
 
       {(earlier.length > 0 || unseen > 0) && (
         <EarlierAnswers
           repoId={repoId}
           earlier={earlier}
           unseen={unseen}
+          ended={closed}
           disputes={disputes}
           onDisputed={recordDispute}
         />
@@ -713,12 +843,15 @@ function EarlierAnswers({
   repoId,
   earlier,
   unseen,
+  ended,
   disputes,
   onDisputed,
 }: {
   repoId: number | null;
   earlier: Scored[];
   unseen: number;
+  /** The review has ended, so the readiness report already includes these answers. */
+  ended: boolean;
   disputes: Map<number, DisputeState>;
   onDisputed: (answerId: number, outcome: DisputeState) => void;
 }) {
@@ -734,7 +867,10 @@ function EarlierAnswers({
         <p className="muted earlier-unseen">
           {unseen === 1 ? "1 answer" : `${unseen} answers`} from this session can't be shown here, because{" "}
           {unseen === 1 ? "it was" : "they were"} scored before this page was reloaded or the result didn't reach
-          this page. {unseen === 1 ? "It still counts" : "They still count"} toward your readiness report.
+          this page. {unseen === 1 ? "It is saved" : "They are saved"}
+          {ended
+            ? " and included in your readiness report."
+            : `, and your readiness report includes ${unseen === 1 ? "it" : "them"} once this review ends.`}
         </p>
       )}
       {earlier.length > 0 && (
@@ -791,6 +927,16 @@ function NoticeBanner({
       </div>
     );
   }
+  if (notice.kind === "end") {
+    return (
+      <div className="banner banner-warn" role="alert">
+        <p>{notice.text}</p>
+        <button type="button" className="btn small" disabled={disabled} onClick={() => onRetry("end")}>
+          End review
+        </button>
+      </div>
+    );
+  }
   if (notice.kind === "error") {
     return (
       <div className="banner banner-error" role="alert">
@@ -827,21 +973,6 @@ function NoticeBanner({
       </button>
     </div>
   );
-}
-
-/** No usable response: the request didn't arrive, the response was lost, or a gateway failed. */
-function isLostResponse(error: ApiError): boolean {
-  if (error.status === 0) return error.code === "network_error" || error.code === "unexpected_response";
-  return error.status >= 500 || error.status === 408 || error.status === 429;
-}
-
-function actionErrorText(action: Action, error: ApiError): string {
-  if (error.status === 422) {
-    return action === "answer" ? "The server didn't accept this answer. Check its length and try again." : "The server refused this request.";
-  }
-  if (action === "answer") return "Your answer wasn't scored. It is still here; try again.";
-  if (action === "next") return "The next question didn't load.";
-  return "The review didn't end.";
 }
 
 function plural(n: number, noun: string): string {
