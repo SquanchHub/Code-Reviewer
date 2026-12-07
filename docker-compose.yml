@@ -1,0 +1,77 @@
+# Viva: local run and the VM deploy use this one file.
+#   cp .env.example .env   # then fill in the placeholders
+#   docker compose up -d --build
+#   open http://localhost:8080   (on the VM, FRONTEND_PORT=80)
+name: project46-viva
+
+x-app: &app
+  image: project46-viva-backend
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    MYSQL_ROOT_PASSWORD: ""   # in .env for mysql only; the app never needs it
+    DATABASE_URL: mysql+pymysql://viva:${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}@mysql:3306/viva?charset=utf8mb4
+    UPLOAD_DIR: /data/uploads
+    MODEL_LOG_PATH: /data/model-log/model-log.jsonl
+  volumes:
+    - uploads:/data/uploads
+    - model-log:/data/model-log
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: viva
+      MYSQL_USER: viva
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uviva -p\"$$MYSQL_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    # No published port: only the backend and worker reach MySQL.
+
+  backend:
+    <<: *app
+    build: ./backend
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    pull_policy: never   # the image backend builds
+    depends_on:
+      backend:
+        condition: service_healthy  # migrations have run
+
+  frontend:
+    build: ./frontend
+    image: project46-viva-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
+    name: project46-viva-mysql
+  uploads:
+    name: project46-viva-uploads
+  model-log:
+    name: project46-viva-model-log

@@ -72,21 +72,38 @@ backend-tests:
     - pip install --quiet pytest
     - pytest -q
 
-# --- deploy (add yours) ------------------------------------------------------
+# --- deploy ----------------------------------------------------------------
 #
-# deploy:             # sign in with no stored secret: see requirements.md, T6,
-#   stage: deploy      # and the P3 deployment guide (Workload Identity Federation)
-#   rules:
-#     - if: $CI_COMMIT_BRANCH == "main"
-#   id_tokens:
-#     GITLAB_OIDC_TOKEN:
-#       aud: https://git.doit.wisc.edu     # as in the P3 guide
-#   variables:         # not secret: project ID, WIF_PROVIDER, DEPLOY_SA
-#     ...
-#   script:
-#     - ...            # the Lecture 14 / P3 Compute Engine deploy
-#
-# smoke-test:          # required instead of deploy for an approved local-run app
-#   stage: deploy
-#   ...                # docker compose up, wait, call /health and one real
-#                      # API call with the model mocked, docker compose down
+# From main only. The job signs in to Google Cloud with no stored secret: GitLab's OIDC token is
+# exchanged through Workload Identity Federation (the `project46` provider accepts only this
+# project's protected `main`) for the gitlab-deployer service account, which may only sign in to
+# the VM over IAP. The VM rebuilds the stack from the commit's tracked files; its secrets live in
+# /opt/viva/.env on the VM. None of the variables below is a secret.
+
+deploy:
+  stage: deploy
+  image: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+  resource_group: production   # one deploy at a time
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: https://git.doit.wisc.edu
+  variables:
+    GCP_PROJECT_ID: qna-vzhou2
+    CLOUDSDK_CORE_PROJECT: qna-vzhou2
+    WIF_PROVIDER: projects/567940716281/locations/global/workloadIdentityPools/gitlab/providers/project46
+    DEPLOY_SA: gitlab-deployer@qna-vzhou2.iam.gserviceaccount.com
+    GCE_INSTANCE: viva-vm
+    GCE_ZONE: us-central1-a
+  before_script:
+    # Outside the checkout, so they can never be packed into the archive below.
+    - echo "$GITLAB_OIDC_TOKEN" > /tmp/oidc_token
+    - gcloud iam workload-identity-pools create-cred-config "$WIF_PROVIDER" --service-account="$DEPLOY_SA" --credential-source-file=/tmp/oidc_token --output-file=/tmp/gcp_creds.json
+    - gcloud auth login --cred-file=/tmp/gcp_creds.json
+  script:
+    - git archive --format=tar.gz -o /tmp/viva.tgz HEAD
+    - gcloud compute scp /tmp/viva.tgz "$GCE_INSTANCE":/tmp/viva.tgz --zone "$GCE_ZONE" --tunnel-through-iap --quiet
+    - gcloud compute ssh "$GCE_INSTANCE" --zone "$GCE_ZONE" --tunnel-through-iap --quiet --command "sudo bash -s" < deploy/vm-deploy.sh
+    - VM_IP=$(gcloud compute instances describe "$GCE_INSTANCE" --zone "$GCE_ZONE" --format='get(networkInterfaces[0].accessConfigs[0].natIP)')
+    - for i in $(seq 1 30); do curl -fsS "http://$VM_IP/api/health" && exit 0; sleep 5; done; exit 1

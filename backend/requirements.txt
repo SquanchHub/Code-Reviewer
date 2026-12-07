@@ -5,6 +5,8 @@ pydantic>=2
 pydantic-settings
 alembic
 pymysql
+# MySQL 8's default auth (caching_sha2_password) needs it
+cryptography
 python-multipart
 pyjwt
 bcrypt
