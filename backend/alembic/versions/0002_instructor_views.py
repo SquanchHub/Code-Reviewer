@@ -46,6 +46,20 @@ WHERE e.course_role = 'student'
   AND a.band IS NOT NULL
 GROUP BY r.course_id, q.type, a.band
 """,
+    "v_course_answering": """
+SELECT r.course_id AS course_id, COUNT(DISTINCT r.owner_id) AS answering_count
+FROM answers a
+JOIN review_sessions s ON s.id = a.session_id
+JOIN repos r ON r.id = s.repo_id AND r.owner_id = s.user_id
+JOIN users u ON u.id = r.owner_id
+JOIN enrollments e ON e.course_id = r.course_id AND e.user_id = r.owner_id
+WHERE e.course_role = 'student'
+  AND u.role = 'student'
+  AND u.active = 1
+  AND u.share_with_instructor = 1
+  AND a.band IS NOT NULL
+GROUP BY r.course_id
+""",
     "v_course_flags": """
 SELECT f.id AS flag_id, r.course_id AS course_id, f.status AS status, f.reason AS reason,
        q.type AS question_type, q.text AS question_text, q.cite_file_id AS cite_file_id,
