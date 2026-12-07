@@ -12,8 +12,9 @@ Every route needs the ``instructor`` role (403 otherwise). Course-scoped routes 
 Student data is read only through the views in ``app.instructor_views``, which have no user id,
 username or display name. Readiness is ``null`` below ``MIN_OPTED_IN`` opted-in students, and
 below ``MIN_OPTED_IN`` opted-in students with a scored answer (five opted in but one answering
-would show that one student's bands), so no one can be singled out. Flags are shown for every student of the course (a dispute asks for a
-review; opting in is about the class view), but without anything that names the student.
+would show that one student's bands), so no one can be singled out. Flags are shown for every
+student of the course (a dispute asks for a review; opting in is about the class view), but
+without anything that names the student.
 
 Deciding a flag writes ``answers.band`` (on a change), the flag's decision, one ``audit_log`` row
 (action ``band_changed`` for both decisions; ``detail.decision`` is ``upheld`` or ``changed``)
