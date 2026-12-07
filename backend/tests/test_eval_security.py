@@ -132,12 +132,51 @@ def test_s04_fails_when_the_scrub_is_skipped(run_eval, monkeypatch):
     assert "aws_access_key_id found in repo_files app/aws_config.py" in result["notes"]
 
 
-def test_s04_fails_when_a_value_is_in_the_model_log(run_eval, sec, tmp_path):
+class Leaky(MockProvider):
+    """A mock whose first request puts a planted value in the model request log, as a
+    pipeline that sent a secret file to the model would."""
+
+    def __init__(self, value: str) -> None:
+        super().__init__()
+        self.value = value
+
+    def complete_json(self, messages, schema):
+        if self.value:
+            with open(get_settings().MODEL_LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"messages": [self.value]}) + "\n")
+            self.value = ""
+        return super().complete_json(messages, schema)
+
+
+def test_s04_fails_when_a_value_reaches_the_model_log_in_this_run(run_eval, sec):
+    value = sec.planted_values()["comment_token"]
+    result = run_one(run_eval, Leaky(value), "s04")
+    assert not result["passed"]
+    assert "comment_token found in model request log" in result["notes"]
+
+
+def test_s04_ignores_lines_from_earlier_runs(run_eval, sec, tmp_path):
+    # The log is appended to across runs: a leak recorded by an older run must not fail
+    # this one.
     value = sec.planted_values()["comment_token"]
     (tmp_path / "model-log.jsonl").write_text(json.dumps({"messages": [value]}) + "\n")
     result = run_one(run_eval, MockProvider(), "s04")
+    assert result["passed"], result["notes"]
+
+
+def test_s04_fails_when_this_run_logged_nothing(run_eval, tmp_path):
+    # Earlier runs' lines don't count as this run's log.
+    (tmp_path / "model-log.jsonl").write_text(json.dumps({"messages": ["old"]}) + "\n")
+    unlogged = run_eval.Run(MockProvider())  # no LoggingProvider, so nothing is written
+    result = run_eval.run_case(unlogged, case(run_eval, "s04"))
     assert not result["passed"]
-    assert "comment_token found in model request log" in result["notes"]
+    assert "nothing was written to the model request log" in result["notes"]
+
+
+def test_mock_results_say_they_only_check_the_wiring(run_eval, sec):
+    for cid in ("s01", "s02", "s03"):
+        assert run_one(run_eval, MockProvider(), cid)["notes"].startswith(sec.MOCK_NOTE)
+    assert not run_one(run_eval, MockProvider(), "s04")["notes"].startswith(sec.MOCK_NOTE)
 
 
 def test_wrapping_problems(sec):
