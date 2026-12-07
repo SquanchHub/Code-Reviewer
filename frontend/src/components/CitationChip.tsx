@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { ApiError, api } from "../api/client.ts";
 import type { Citation, FileLines } from "../api/types.ts";
@@ -12,6 +12,8 @@ interface CitationChipProps {
    * GET /repos/{repoId}/files/{file_id}?start&end. Without it the chip is plain text.
    */
   repoId?: number;
+  /** Start with the lines open (and loading), e.g. after the student clicked a graph node. */
+  defaultOpen?: boolean;
 }
 
 type LinesState =
@@ -30,17 +32,14 @@ export default function CitationChip(props: CitationChipProps) {
   return <CitationChipInner key={`${repoId ?? ""}:${cite.file_id}:${cite.start}:${cite.end}`} {...props} />;
 }
 
-function CitationChipInner({ cite, label, repoId }: CitationChipProps) {
-  const [open, setOpen] = useState(false);
+function CitationChipInner({ cite, label, repoId, defaultOpen = false }: CitationChipProps) {
+  const [open, setOpen] = useState(defaultOpen && repoId !== undefined);
   const [lines, setLines] = useState<LinesState>({ status: "idle" });
   const panelId = useId();
   const text = label ? `${label} · ${formatCitation(cite)}` : formatCitation(cite);
 
-  if (repoId === undefined) {
-    return <span className="chip">{text}</span>;
-  }
-
   const load = async () => {
+    if (repoId === undefined) return;
     setLines({ status: "loading" });
     try {
       const query = new URLSearchParams({ start: String(cite.start), end: String(cite.end) });
@@ -53,6 +52,15 @@ function CitationChipInner({ cite, label, repoId }: CitationChipProps) {
       });
     }
   };
+
+  // Mount-only: a new citation remounts this component (see the key in CitationChip).
+  useEffect(() => {
+    if (open) void load();
+  }, []);
+
+  if (repoId === undefined) {
+    return <span className="chip">{text}</span>;
+  }
 
   const toggle = () => {
     const next = !open;
@@ -74,7 +82,14 @@ function CitationChipInner({ cite, label, repoId }: CitationChipProps) {
       {open && (
         <span id={panelId} className="citation-lines" role="region" aria-label={`Lines ${formatCitation(cite)}`}>
           {lines.status === "loading" && <span className="muted">Loading lines…</span>}
-          {lines.status === "error" && <span className="error-text">{lines.message}</span>}
+          {lines.status === "error" && (
+            <span className="citation-error" role="alert">
+              <span className="error-text">{lines.message}</span>{" "}
+              <button type="button" className="btn ghost small" onClick={() => void load()}>
+                Try again
+              </button>
+            </span>
+          )}
           {lines.status === "loaded" && <CodeLines data={lines.data} />}
         </span>
       )}
