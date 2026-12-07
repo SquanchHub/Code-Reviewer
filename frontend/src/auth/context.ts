@@ -6,7 +6,9 @@ import type { Me } from "../api/types.ts";
 export type AuthState =
   | { status: "loading" }
   | { status: "authenticated"; user: Me }
-  | { status: "anonymous" }
+  // signedOut: the user pressed Sign out, so the guards don't remember the page for the next login
+  // (a shared lab computer would otherwise send the next person to this user's screen).
+  | { status: "anonymous"; signedOut?: boolean }
   // GET /me failed for a reason other than "not signed in" (backend down, endpoint missing, bad shape).
   | { status: "unavailable"; error: ApiError };
 

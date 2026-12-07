@@ -12,6 +12,8 @@ export function RequireAuth() {
   const location = useLocation();
 
   if (auth.status === "anonymous") {
+    // After an expired session, come back here; after Sign out, the next login starts at home.
+    if (auth.signedOut) return <Navigate to="/login" replace />;
     const state: LoginRedirectState = { from: location.pathname + location.search };
     return <Navigate to="/login" replace state={state} />;
   }

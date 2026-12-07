@@ -40,7 +40,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear locally even if the server is unreachable; the cookie expires on its own.
     }
-    setState({ status: "anonymous" });
+    setState({ status: "anonymous", signedOut: true });
   }, []);
 
   useEffect(() => {

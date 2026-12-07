@@ -11,10 +11,14 @@ import Card from "../components/Card.tsx";
 // Screen 1 (V-3). POST /auth/login sets the session cookie; refresh() then loads GET /me, and the
 // signed-in render below sends the user back where they were headed, or to their role's home.
 
-/** Only same-app paths: never an absolute URL ("//evil.example"), and never back to /login. */
+/**
+ * Only same-app paths: never an absolute URL ("//evil.example"), no backslash ("/\evil.example"
+ * reads as "//"), no control characters, and never back to /login.
+ */
 function safeFrom(state: unknown): string | null {
   const from = (state as LoginRedirectState | null)?.from;
-  if (typeof from !== "string" || !from.startsWith("/") || from.startsWith("//")) return null;
+  if (typeof from !== "string" || !from.startsWith("/")) return null;
+  if (from[1] === "/" || /[\u0000-\u001f\u007f\\]/.test(from)) return null;
   if (from === "/login" || from.startsWith("/login?")) return null;
   return from;
 }
@@ -44,8 +48,12 @@ export default function SignIn() {
       if (!me) setError("You're signed in, but Viva couldn't load your account. Try again.");
     } catch (err) {
       const e = toApiError(err);
-      setError(e.code === "invalid_credentials" ? "Wrong username or password." : e.detail);
-      setPassword("");
+      if (e.code === "invalid_credentials") {
+        setError("Wrong username or password.");
+        setPassword(""); // only a wrong password is cleared; a network or server error keeps it
+      } else {
+        setError(e.detail);
+      }
     } finally {
       setBusy(false);
     }
