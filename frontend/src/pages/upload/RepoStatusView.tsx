@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { type ApiError, toApiError } from "../../api/client.ts";
-import { listFeatures } from "../../api/repos.ts";
-import type { FeatureSummary, RepoDetail, RepoError, RepoStatus, ScrubEntry } from "../../api/types.ts";
+import type { RepoDetail, RepoError, RepoStatus, ScrubEntry } from "../../api/types.ts";
 import Card from "../../components/Card.tsx";
 import StatusPill from "../../components/StatusPill.tsx";
+import FeatureExplorer from "./FeatureExplorer.tsx";
 import { IN_PROGRESS, useRepoPolling } from "./useRepoPolling.ts";
 
 // Screen 3 for one repo (/repos/:repoId): processing status, scrub report, parse errors and the
-// feature list. The Feature Graph itself is S-5's <FeatureGraph>.
+// features with their call graphs (FeatureExplorer).
 
 /** Consecutive failed polls before the page says the status may be out of date. */
 const STALE_AFTER_FAILURES = 2;
@@ -105,7 +104,7 @@ export default function RepoStatusView({ repoId }: { repoId: number }) {
 
       {parseErrors.length > 0 && <ParseErrors errors={parseErrors} />}
 
-      {repo.status === "ready" && <FeatureList repoId={repo.id} />}
+      {repo.status === "ready" && <FeatureExplorer repoId={repo.id} />}
     </>
   );
 }
@@ -219,85 +218,6 @@ function ParseErrors({ errors }: { errors: RepoError["parse_errors"] }) {
           </li>
         ))}
       </ul>
-    </Card>
-  );
-}
-
-type FeaturesState =
-  | { status: "loading" }
-  | { status: "loaded"; features: FeatureSummary[] }
-  | { status: "error"; error: ApiError };
-
-function FeatureList({ repoId }: { repoId: number }) {
-  const [state, setState] = useState<FeaturesState>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setState({ status: "loading" });
-    listFeatures(repoId, controller.signal).then(
-      (features) => !controller.signal.aborted && setState({ status: "loaded", features }),
-      (err: unknown) => !controller.signal.aborted && setState({ status: "error", error: toApiError(err) }),
-    );
-    return () => controller.abort();
-  }, [repoId, attempt]);
-
-  return (
-    <Card title="Features in your code">
-      <p className="muted feature-intro">
-        Each feature starts at an entry point (a route, <code>__main__</code> or a CLI command). Arrows are calls found
-        by parsing your code, not by AI.
-      </p>
-
-      {state.status === "loading" && (
-        <p className="muted" role="status">
-          Loading features…
-        </p>
-      )}
-
-      {state.status === "error" && (
-        <div role="alert">
-          <p className="error-text">
-            The feature list didn't load. {state.error.detail} <code>({state.error.code})</code>
-          </p>
-          <div className="button-row">
-            <button type="button" className="btn ghost small" onClick={() => setAttempt((n) => n + 1)}>
-              Try again
-            </button>
-          </div>
-        </div>
-      )}
-
-      {state.status === "loaded" && state.features.length === 0 && (
-        <p className="muted">
-          Viva found no entry points (routes, <code>__main__</code> blocks or CLI commands), so there is nothing to
-          review yet. Check the parse errors above, or upload a repo with an entry point.
-        </p>
-      )}
-
-      {state.status === "loaded" && state.features.length > 0 && (
-        <>
-          <ul className="feature-list" aria-label="Features">
-            {state.features.map((feature) => (
-              <li key={feature.id} className="feat">
-                {feature.name ?? <span className="pending-name">Naming pending</span>}
-                <small>
-                  {feature.entry.label} · {plural(feature.node_count, "function")}
-                </small>
-              </li>
-            ))}
-          </ul>
-          <p className="note">
-            Names and arrows only. Viva explains what a function does after you have tried to explain it in a mock
-            review.
-          </p>
-          <div className="button-row">
-            <Link className="btn" to={`/repos/${repoId}/practice`}>
-              Start a mock review →
-            </Link>
-          </div>
-        </>
-      )}
     </Card>
   );
 }

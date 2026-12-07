@@ -1,0 +1,1030 @@
+{
+  "repo": "course-copilot",
+  "source": "fixtures/repos/course-copilot: an earlier course project (P4) by a team member and their partner, used with both authors' consent. Only backend/ and mock_llm/ (code plus their Dockerfiles, requirements.txt and Alembic files) and docker-compose.yml are included (the compose file still mounts ./frontend, ./sample_resources and ./mysql-init, which are not here); the frontend, docs, AI logs, course handouts and git history are left out, and the authors' names, emails and usernames are removed. The placeholder database password in backend/app/config.py:51 is replaced with <PLACEHOLDER>.",
+  "written_by": "hand-written by reading the code (workplan V-3k, \u00a74.5)",
+  "conventions": [
+    "Follows qna-63's conventions. Qualnames are dotted from the repo root: backend.app.<module>.<name> for the API (the code itself imports it as `app.<module>`), mock_llm.main.<name> for the mock LLM service.",
+    "Entry line = the `def` line, not the decorator line. Labels are METHOD + the full path, router prefix included (APIRouter(prefix=\"/api\"), \"/api/quiz\", \"/api/flashcards\"); mock_llm's routes sit on FastAPI() directly with no prefix. A __main__ block is <module>.__main__ at its `if __name__ == \"__main__\":` line.",
+    "Edge line = the line where the call expression starts. Two calls to the same callee on one line are one edge; two different callees on one line are two edges (orchestrator.py:214).",
+    "Edges are every statically named call to a repo-defined function or class that is reachable from an entry point by following such calls. Library calls (fastapi, sqlalchemy, pydantic inherited methods such as Model.model_validate / model_dump, rq, redis, stdlib) are left out.",
+    "Imports inside a function body count (e.g. `from app.core.queue import enqueue` in resources.create_resource and orchestrator.request_run): the call is a normal edge.",
+    "Edges with \"instantiates\": true call a repo-defined class (SQLAlchemy model, Pydantic schema, settings class, registry class, exception or plain class such as SecretStore). They are not followed further: class bodies and __init__ are not traversed (so AgentRegistry.__init__/_load and SecretStore.__init__/.save are not in this key).",
+    "A function passed as a value (enqueue(\"agents\", worker.run_agent_job, ...)) is a reference that RQ calls later in the worker process, not a call edge. The worker has no __main__ (it runs as `rq worker`), so the whole execution chain (worker jobs -> orchestrator.execute_run -> agents, LLM client, verifier, ingestion) is unreachable from any entry point and not in this key.",
+    "FastAPI dependencies (Depends(get_db)) are references FastAPI calls at request time, not call edges.",
+    "Recursive calls are edges (mock_llm.main.fabricate calls itself at 70, 78 and 86)."
+  ],
+  "entry_points": [
+    {
+      "qualname": "backend.app.routers.health.health",
+      "path": "backend/app/routers/health.py",
+      "line": 7,
+      "kind": "route",
+      "label": "GET /api/health"
+    },
+    {
+      "qualname": "backend.app.routers.resources.save_gitlab_token",
+      "path": "backend/app/routers/resources.py",
+      "line": 50,
+      "kind": "route",
+      "label": "PUT /api/credentials/gitlab"
+    },
+    {
+      "qualname": "backend.app.routers.resources.list_tags",
+      "path": "backend/app/routers/resources.py",
+      "line": 58,
+      "kind": "route",
+      "label": "GET /api/tags"
+    },
+    {
+      "qualname": "backend.app.routers.resources.list_resources",
+      "path": "backend/app/routers/resources.py",
+      "line": 63,
+      "kind": "route",
+      "label": "GET /api/resources"
+    },
+    {
+      "qualname": "backend.app.routers.resources.create_resource",
+      "path": "backend/app/routers/resources.py",
+      "line": 73,
+      "kind": "route",
+      "label": "POST /api/resources"
+    },
+    {
+      "qualname": "backend.app.routers.resources.upload_resource",
+      "path": "backend/app/routers/resources.py",
+      "line": 103,
+      "kind": "route",
+      "label": "POST /api/resources/upload"
+    },
+    {
+      "qualname": "backend.app.routers.resources.update_resource",
+      "path": "backend/app/routers/resources.py",
+      "line": 178,
+      "kind": "route",
+      "label": "PATCH /api/resources/{resource_id}"
+    },
+    {
+      "qualname": "backend.app.routers.resources.reingest_resource",
+      "path": "backend/app/routers/resources.py",
+      "line": 201,
+      "kind": "route",
+      "label": "POST /api/resources/{resource_id}/reingest"
+    },
+    {
+      "qualname": "backend.app.routers.resources.delete_resource",
+      "path": "backend/app/routers/resources.py",
+      "line": 216,
+      "kind": "route",
+      "label": "DELETE /api/resources/{resource_id}"
+    },
+    {
+      "qualname": "backend.app.routers.resources.update_item_tags",
+      "path": "backend/app/routers/resources.py",
+      "line": 230,
+      "kind": "route",
+      "label": "PUT /api/resource-items/{item_id}/tags"
+    },
+    {
+      "qualname": "backend.app.routers.resources.bulk_update_tags",
+      "path": "backend/app/routers/resources.py",
+      "line": 271,
+      "kind": "route",
+      "label": "PUT /api/resources/{resource_id}/bulk-tags"
+    },
+    {
+      "qualname": "backend.app.routers.resources.get_resource_item",
+      "path": "backend/app/routers/resources.py",
+      "line": 315,
+      "kind": "route",
+      "label": "GET /api/resource-items/{item_id}"
+    },
+    {
+      "qualname": "backend.app.routers.agents.list_agents",
+      "path": "backend/app/routers/agents.py",
+      "line": 31,
+      "kind": "route",
+      "label": "GET /api/agents"
+    },
+    {
+      "qualname": "backend.app.routers.agents.trigger_run",
+      "path": "backend/app/routers/agents.py",
+      "line": 47,
+      "kind": "route",
+      "label": "POST /api/agents/{agent_id}/runs"
+    },
+    {
+      "qualname": "backend.app.routers.agents.agent_output",
+      "path": "backend/app/routers/agents.py",
+      "line": 61,
+      "kind": "route",
+      "label": "GET /api/agents/{agent_id}/output"
+    },
+    {
+      "qualname": "backend.app.routers.agents.get_run",
+      "path": "backend/app/routers/agents.py",
+      "line": 82,
+      "kind": "route",
+      "label": "GET /api/runs/{run_id}"
+    },
+    {
+      "qualname": "backend.app.routers.agents.get_run_tool_calls",
+      "path": "backend/app/routers/agents.py",
+      "line": 90,
+      "kind": "route",
+      "label": "GET /api/runs/{run_id}/tool-calls"
+    },
+    {
+      "qualname": "backend.app.routers.dashboard.dashboard",
+      "path": "backend/app/routers/dashboard.py",
+      "line": 13,
+      "kind": "route",
+      "label": "GET /api/dashboard"
+    },
+    {
+      "qualname": "backend.app.routers.costs.cost_summary",
+      "path": "backend/app/routers/costs.py",
+      "line": 13,
+      "kind": "route",
+      "label": "GET /api/costs/summary"
+    },
+    {
+      "qualname": "backend.app.routers.quiz.start_quiz",
+      "path": "backend/app/routers/quiz.py",
+      "line": 62,
+      "kind": "route",
+      "label": "POST /api/quiz/runs"
+    },
+    {
+      "qualname": "backend.app.routers.quiz.get_quiz",
+      "path": "backend/app/routers/quiz.py",
+      "line": 77,
+      "kind": "route",
+      "label": "GET /api/quiz/runs/{run_id}"
+    },
+    {
+      "qualname": "backend.app.routers.quiz.submit_attempt",
+      "path": "backend/app/routers/quiz.py",
+      "line": 128,
+      "kind": "route",
+      "label": "POST /api/quiz/attempts"
+    },
+    {
+      "qualname": "backend.app.routers.quiz.list_attempts",
+      "path": "backend/app/routers/quiz.py",
+      "line": 183,
+      "kind": "route",
+      "label": "GET /api/quiz/attempts"
+    },
+    {
+      "qualname": "backend.app.routers.quiz.get_attempt",
+      "path": "backend/app/routers/quiz.py",
+      "line": 198,
+      "kind": "route",
+      "label": "GET /api/quiz/attempts/{attempt_id}"
+    },
+    {
+      "qualname": "backend.app.routers.flashcards.start_deck",
+      "path": "backend/app/routers/flashcards.py",
+      "line": 101,
+      "kind": "route",
+      "label": "POST /api/flashcards/runs"
+    },
+    {
+      "qualname": "backend.app.routers.flashcards.get_deck",
+      "path": "backend/app/routers/flashcards.py",
+      "line": 117,
+      "kind": "route",
+      "label": "GET /api/flashcards/runs/{run_id}"
+    },
+    {
+      "qualname": "backend.app.routers.flashcards.grade_card",
+      "path": "backend/app/routers/flashcards.py",
+      "line": 144,
+      "kind": "route",
+      "label": "POST /api/flashcards/reviews"
+    },
+    {
+      "qualname": "backend.app.routers.flashcards.due_cards",
+      "path": "backend/app/routers/flashcards.py",
+      "line": 174,
+      "kind": "route",
+      "label": "GET /api/flashcards/due"
+    },
+    {
+      "qualname": "backend.app.routers.flashcards.lectures",
+      "path": "backend/app/routers/flashcards.py",
+      "line": 195,
+      "kind": "route",
+      "label": "GET /api/flashcards/lectures"
+    },
+    {
+      "qualname": "mock_llm.main.enqueue_response",
+      "path": "mock_llm/main.py",
+      "line": 160,
+      "kind": "route",
+      "label": "POST /control/enqueue"
+    },
+    {
+      "qualname": "mock_llm.main.reset",
+      "path": "mock_llm/main.py",
+      "line": 171,
+      "kind": "route",
+      "label": "POST /control/reset"
+    },
+    {
+      "qualname": "mock_llm.main.list_requests",
+      "path": "mock_llm/main.py",
+      "line": 178,
+      "kind": "route",
+      "label": "GET /control/requests"
+    },
+    {
+      "qualname": "mock_llm.main.health",
+      "path": "mock_llm/main.py",
+      "line": 183,
+      "kind": "route",
+      "label": "GET /health"
+    },
+    {
+      "qualname": "mock_llm.main.generate_content",
+      "path": "mock_llm/main.py",
+      "line": 188,
+      "kind": "route",
+      "label": "POST /{path:path}"
+    },
+    {
+      "qualname": "backend.app.mcp_server.__main__",
+      "path": "backend/app/mcp_server.py",
+      "line": 285,
+      "kind": "main",
+      "label": "__main__ backend/app/mcp_server.py"
+    }
+  ],
+  "edges": [
+    {
+      "caller": "backend.app.config.get_settings",
+      "callee": "backend.app.config.Settings",
+      "line": 91,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.core.orchestrator._dependency_order_for",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 219
+    },
+    {
+      "caller": "backend.app.core.orchestrator._dependency_order_for",
+      "callee": "backend.app.core.orchestrator._installed_upstreams",
+      "line": 225
+    },
+    {
+      "caller": "backend.app.core.orchestrator._dependency_order_for",
+      "callee": "backend.app.core.orchestrator.DependencyCycleError",
+      "line": 242,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.core.orchestrator._dependency_order_for",
+      "callee": "backend.app.core.orchestrator._installed_upstreams",
+      "line": 247
+    },
+    {
+      "caller": "backend.app.core.orchestrator._installed_upstreams",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 193
+    },
+    {
+      "caller": "backend.app.core.orchestrator._self_stale",
+      "callee": "backend.app.core.orchestrator._latest_materialized_run",
+      "line": 144
+    },
+    {
+      "caller": "backend.app.core.orchestrator._self_stale",
+      "callee": "backend.app.core.orchestrator.compute_fingerprint",
+      "line": 147
+    },
+    {
+      "caller": "backend.app.core.orchestrator._self_stale",
+      "callee": "backend.app.core.orchestrator.resolve_resources",
+      "line": 149
+    },
+    {
+      "caller": "backend.app.core.orchestrator._self_stale",
+      "callee": "backend.app.core.orchestrator.current_upstream_run_ids",
+      "line": 150
+    },
+    {
+      "caller": "backend.app.core.orchestrator.current_upstream_run_ids",
+      "callee": "backend.app.core.orchestrator._installed_upstreams",
+      "line": 262
+    },
+    {
+      "caller": "backend.app.core.orchestrator.current_upstream_run_ids",
+      "callee": "backend.app.core.orchestrator._latest_materialized_run",
+      "line": 263
+    },
+    {
+      "caller": "backend.app.core.orchestrator.dependency_order",
+      "callee": "backend.app.core.orchestrator._dependency_order_for",
+      "line": 214
+    },
+    {
+      "caller": "backend.app.core.orchestrator.dependency_order",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 214
+    },
+    {
+      "caller": "backend.app.core.orchestrator.is_stale",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 166
+    },
+    {
+      "caller": "backend.app.core.orchestrator.is_stale",
+      "callee": "backend.app.core.orchestrator.dependency_order",
+      "line": 168
+    },
+    {
+      "caller": "backend.app.core.orchestrator.is_stale",
+      "callee": "backend.app.core.orchestrator._self_stale",
+      "line": 174
+    },
+    {
+      "caller": "backend.app.core.orchestrator.is_stale",
+      "callee": "backend.app.core.orchestrator._installed_upstreams",
+      "line": 175
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 428
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.orchestrator.dependency_order",
+      "line": 429
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.orchestrator._latest_materialized_run",
+      "line": 432
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.orchestrator.is_stale",
+      "line": 433
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.orchestrator.resolve_resources",
+      "line": 435
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.orchestrator.compute_fingerprint",
+      "line": 436
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.orchestrator.current_upstream_run_ids",
+      "line": 437
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.models.agent_run.AgentRun",
+      "line": 440,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.models.agent_run.AgentRun",
+      "line": 455,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.core.orchestrator.request_run",
+      "callee": "backend.app.core.queue.enqueue",
+      "line": 466
+    },
+    {
+      "caller": "backend.app.core.orchestrator.resource_change_event",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 384
+    },
+    {
+      "caller": "backend.app.core.orchestrator.resource_change_event",
+      "callee": "backend.app.core.orchestrator.request_run",
+      "line": 391
+    },
+    {
+      "caller": "backend.app.core.queue._get_connection",
+      "callee": "backend.app.config.get_settings",
+      "line": 23
+    },
+    {
+      "caller": "backend.app.core.queue.enqueue",
+      "callee": "backend.app.core.queue._get_connection",
+      "line": 28
+    },
+    {
+      "caller": "backend.app.core.registry.get_registry",
+      "callee": "backend.app.core.registry.AgentRegistry",
+      "line": 95,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.flashcard_schedule.card_key",
+      "callee": "backend.app.flashcard_schedule._normalize",
+      "line": 45
+    },
+    {
+      "caller": "backend.app.mcp_server.__main__",
+      "callee": "backend.app.mcp_server.main",
+      "line": 286
+    },
+    {
+      "caller": "backend.app.routers.agents.agent_output",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 64
+    },
+    {
+      "caller": "backend.app.routers.agents.agent_output",
+      "callee": "backend.app.core.orchestrator.latest_output_run",
+      "line": 67
+    },
+    {
+      "caller": "backend.app.routers.agents.list_agents",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 33
+    },
+    {
+      "caller": "backend.app.routers.agents.list_agents",
+      "callee": "backend.app.routers.agents._latest_run",
+      "line": 35
+    },
+    {
+      "caller": "backend.app.routers.agents.list_agents",
+      "callee": "backend.app.schemas.api.AgentOut",
+      "line": 37,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.agents.list_agents",
+      "callee": "backend.app.schemas.api.ManifestOut",
+      "line": 38,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.agents.list_agents",
+      "callee": "backend.app.core.orchestrator.is_stale",
+      "line": 40
+    },
+    {
+      "caller": "backend.app.routers.agents.trigger_run",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 51
+    },
+    {
+      "caller": "backend.app.routers.agents.trigger_run",
+      "callee": "backend.app.core.orchestrator.request_run",
+      "line": 54
+    },
+    {
+      "caller": "backend.app.routers.costs.cost_summary",
+      "callee": "backend.app.schemas.api.CostByAgent",
+      "line": 29,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.costs.cost_summary",
+      "callee": "backend.app.routers.costs._run_counts",
+      "line": 49
+    },
+    {
+      "caller": "backend.app.routers.costs.cost_summary",
+      "callee": "backend.app.schemas.api.CostSummary",
+      "line": 51,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.dashboard.dashboard",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 21
+    },
+    {
+      "caller": "backend.app.routers.dashboard.dashboard",
+      "callee": "backend.app.core.orchestrator.latest_output_run",
+      "line": 25
+    },
+    {
+      "caller": "backend.app.routers.dashboard.dashboard",
+      "callee": "backend.app.schemas.api.DashboardCard",
+      "line": 36,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.dashboard.dashboard",
+      "callee": "backend.app.schemas.api.ManifestOut",
+      "line": 37,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.dashboard.dashboard",
+      "callee": "backend.app.core.orchestrator.is_stale",
+      "line": 40
+    },
+    {
+      "caller": "backend.app.routers.flashcards._card_out",
+      "callee": "backend.app.schemas.api.FlashcardOut",
+      "line": 75,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.flashcards._card_out",
+      "callee": "backend.app.flashcard_schedule.card_key",
+      "line": 77
+    },
+    {
+      "caller": "backend.app.routers.flashcards._card_out",
+      "callee": "backend.app.routers.flashcards._int_or_none",
+      "line": 81
+    },
+    {
+      "caller": "backend.app.routers.flashcards.due_cards",
+      "callee": "backend.app.routers.flashcards._now",
+      "line": 177
+    },
+    {
+      "caller": "backend.app.routers.flashcards.due_cards",
+      "callee": "backend.app.routers.flashcards._card_out",
+      "line": 189
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._deck_run",
+      "line": 118
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._int_or_none",
+      "line": 120
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._output_run",
+      "line": 121
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.flashcard_schedule.card_key",
+      "line": 126
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._reviews_by_key",
+      "line": 127
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._now",
+      "line": 128
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.schemas.api.FlashcardDeckOut",
+      "line": 129,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._int_or_none",
+      "line": 132
+    },
+    {
+      "caller": "backend.app.routers.flashcards.get_deck",
+      "callee": "backend.app.routers.flashcards._card_out",
+      "line": 137
+    },
+    {
+      "caller": "backend.app.routers.flashcards.grade_card",
+      "callee": "backend.app.flashcard_schedule.card_key",
+      "line": 154
+    },
+    {
+      "caller": "backend.app.routers.flashcards.grade_card",
+      "callee": "backend.app.routers.flashcards._now",
+      "line": 158
+    },
+    {
+      "caller": "backend.app.routers.flashcards.grade_card",
+      "callee": "backend.app.models.flashcard.FlashcardReview",
+      "line": 160,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.flashcards.grade_card",
+      "callee": "backend.app.flashcard_schedule.next_review",
+      "line": 162
+    },
+    {
+      "caller": "backend.app.routers.flashcards.grade_card",
+      "callee": "backend.app.routers.flashcards._int_or_none",
+      "line": 168
+    },
+    {
+      "caller": "backend.app.routers.flashcards.grade_card",
+      "callee": "backend.app.routers.flashcards._card_out",
+      "line": 170
+    },
+    {
+      "caller": "backend.app.routers.flashcards.lectures",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 198
+    },
+    {
+      "caller": "backend.app.routers.flashcards.lectures",
+      "callee": "backend.app.routers.flashcards._int_or_none",
+      "line": 208
+    },
+    {
+      "caller": "backend.app.routers.flashcards.start_deck",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 103
+    },
+    {
+      "caller": "backend.app.routers.flashcards.start_deck",
+      "callee": "backend.app.core.orchestrator.request_run",
+      "line": 106
+    },
+    {
+      "caller": "backend.app.routers.quiz._attempt_out",
+      "callee": "backend.app.schemas.api.QuizAttemptOut",
+      "line": 102,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz._attempt_out",
+      "callee": "backend.app.schemas.api.QuizAttemptQuestionOut",
+      "line": 112,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz.get_attempt",
+      "callee": "backend.app.routers.quiz._attempt_out",
+      "line": 202
+    },
+    {
+      "caller": "backend.app.routers.quiz.get_quiz",
+      "callee": "backend.app.routers.quiz._quiz_run",
+      "line": 78
+    },
+    {
+      "caller": "backend.app.routers.quiz.get_quiz",
+      "callee": "backend.app.routers.quiz._output_run",
+      "line": 79
+    },
+    {
+      "caller": "backend.app.routers.quiz.get_quiz",
+      "callee": "backend.app.routers.quiz._verified",
+      "line": 80
+    },
+    {
+      "caller": "backend.app.routers.quiz.get_quiz",
+      "callee": "backend.app.schemas.api.QuizRunOut",
+      "line": 82,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz.get_quiz",
+      "callee": "backend.app.schemas.api.QuizQuestionOut",
+      "line": 89,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz.list_attempts",
+      "callee": "backend.app.schemas.api.QuizAttemptSummary",
+      "line": 186,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz.start_quiz",
+      "callee": "backend.app.core.registry.get_registry",
+      "line": 67
+    },
+    {
+      "caller": "backend.app.routers.quiz.start_quiz",
+      "callee": "backend.app.core.orchestrator.request_run",
+      "line": 70
+    },
+    {
+      "caller": "backend.app.routers.quiz.submit_attempt",
+      "callee": "backend.app.routers.quiz._quiz_run",
+      "line": 131
+    },
+    {
+      "caller": "backend.app.routers.quiz.submit_attempt",
+      "callee": "backend.app.routers.quiz._output_run",
+      "line": 132
+    },
+    {
+      "caller": "backend.app.routers.quiz.submit_attempt",
+      "callee": "backend.app.routers.quiz._verified",
+      "line": 133
+    },
+    {
+      "caller": "backend.app.routers.quiz.submit_attempt",
+      "callee": "backend.app.models.quiz.QuizAttempt",
+      "line": 148,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz.submit_attempt",
+      "callee": "backend.app.models.quiz.QuizAttemptQuestion",
+      "line": 168,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.quiz.submit_attempt",
+      "callee": "backend.app.routers.quiz._attempt_out",
+      "line": 179
+    },
+    {
+      "caller": "backend.app.routers.resources._resource_out",
+      "callee": "backend.app.schemas.api.ResourceItemOut",
+      "line": 32,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.bulk_update_tags",
+      "callee": "backend.app.models.resource.ResourceItemTag",
+      "line": 304,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.bulk_update_tags",
+      "callee": "backend.app.core.orchestrator.resource_change_event",
+      "line": 309
+    },
+    {
+      "caller": "backend.app.routers.resources.bulk_update_tags",
+      "callee": "backend.app.routers.resources._resource_out",
+      "line": 311
+    },
+    {
+      "caller": "backend.app.routers.resources.create_resource",
+      "callee": "backend.app.models.resource.Resource",
+      "line": 78,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.create_resource",
+      "callee": "backend.app.core.queue.enqueue",
+      "line": 91
+    },
+    {
+      "caller": "backend.app.routers.resources.create_resource",
+      "callee": "backend.app.routers.resources._resource_out",
+      "line": 92
+    },
+    {
+      "caller": "backend.app.routers.resources.delete_resource",
+      "callee": "backend.app.core.orchestrator.resource_change_event",
+      "line": 226
+    },
+    {
+      "caller": "backend.app.routers.resources.list_resources",
+      "callee": "backend.app.routers.resources._resource_out",
+      "line": 69
+    },
+    {
+      "caller": "backend.app.routers.resources.reingest_resource",
+      "callee": "backend.app.core.queue.enqueue",
+      "line": 211
+    },
+    {
+      "caller": "backend.app.routers.resources.reingest_resource",
+      "callee": "backend.app.routers.resources._resource_out",
+      "line": 212
+    },
+    {
+      "caller": "backend.app.routers.resources.save_gitlab_token",
+      "callee": "backend.app.core.secret_store.SecretStore",
+      "line": 54,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.update_item_tags",
+      "callee": "backend.app.models.resource.ResourceItemTag",
+      "line": 247,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.update_item_tags",
+      "callee": "backend.app.core.orchestrator.resource_change_event",
+      "line": 258
+    },
+    {
+      "caller": "backend.app.routers.resources.update_item_tags",
+      "callee": "backend.app.schemas.api.ResourceItemOut",
+      "line": 260,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.update_resource",
+      "callee": "backend.app.core.queue.enqueue",
+      "line": 196
+    },
+    {
+      "caller": "backend.app.routers.resources.update_resource",
+      "callee": "backend.app.routers.resources._resource_out",
+      "line": 197
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.config.get_settings",
+      "line": 123
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.routers.resources._safe_relative",
+      "line": 130
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.routers.resources._safe_relative",
+      "line": 143
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.routers.resources._safe_relative",
+      "line": 151
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.models.resource.Resource",
+      "line": 161,
+      "instantiates": true
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.core.queue.enqueue",
+      "line": 173
+    },
+    {
+      "caller": "backend.app.routers.resources.upload_resource",
+      "callee": "backend.app.routers.resources._resource_out",
+      "line": 174
+    },
+    {
+      "caller": "mock_llm.main.fabricate",
+      "callee": "mock_llm.main.fabricate",
+      "line": 70
+    },
+    {
+      "caller": "mock_llm.main.fabricate",
+      "callee": "mock_llm.main.fabricate",
+      "line": 78
+    },
+    {
+      "caller": "mock_llm.main.fabricate",
+      "callee": "mock_llm.main.fabricate",
+      "line": 86
+    },
+    {
+      "caller": "mock_llm.main.generate_content",
+      "callee": "mock_llm.main._prompt_text",
+      "line": 193
+    },
+    {
+      "caller": "mock_llm.main.generate_content",
+      "callee": "mock_llm.main._response_schema",
+      "line": 194
+    },
+    {
+      "caller": "mock_llm.main.generate_content",
+      "callee": "mock_llm.main._pop_scripted",
+      "line": 197
+    },
+    {
+      "caller": "mock_llm.main.generate_content",
+      "callee": "mock_llm.main.fabricate",
+      "line": 209
+    },
+    {
+      "caller": "mock_llm.main.generate_content",
+      "callee": "mock_llm.main._declared_tools",
+      "line": 220
+    },
+    {
+      "caller": "mock_llm.main.generate_content",
+      "callee": "mock_llm.main._function_responses",
+      "line": 221
+    }
+  ],
+  "ambiguous": [
+    {
+      "where": "backend/app/routers/dashboard.py:21",
+      "call": "get_registry().all()",
+      "would_be": "backend.app.core.registry.AgentRegistry.all",
+      "why": "method call on a function's return value; needs type inference. get_registry itself is a key edge."
+    },
+    {
+      "where": "backend/app/routers/agents.py:33, 51, 64",
+      "call": "get_registry().all() / get_registry().get(agent_id)",
+      "would_be": "backend.app.core.registry.AgentRegistry.all / .get",
+      "why": "method call on a function's return value. get_registry itself is a key edge."
+    },
+    {
+      "where": "backend/app/routers/quiz.py:67",
+      "call": "get_registry().get(QUIZ_AGENT_ID)",
+      "would_be": "backend.app.core.registry.AgentRegistry.get",
+      "why": "method call on a function's return value."
+    },
+    {
+      "where": "backend/app/routers/flashcards.py:103, 198",
+      "call": "get_registry().get(FLASHCARD_AGENT_ID)",
+      "would_be": "backend.app.core.registry.AgentRegistry.get",
+      "why": "method call on a function's return value."
+    },
+    {
+      "where": "backend/app/core/orchestrator.py:173, 194, 214, 247, 384, 428",
+      "call": "registry.get(...) / registry.all() / get_registry().get(...) / get_registry().all()",
+      "would_be": "backend.app.core.registry.AgentRegistry.get / .all",
+      "why": "method call on a local holding get_registry()'s result, or on the call itself. The get_registry, _dependency_order_for and _installed_upstreams edges on these lines are still required."
+    },
+    {
+      "where": "backend/app/routers/resources.py:54",
+      "call": "SecretStore(db).save(\"gitlab-pat\", token)",
+      "would_be": "backend.app.core.secret_store.SecretStore.save",
+      "why": "method call on a fresh instance. The SecretStore instantiation is a key edge; .save is excluded."
+    },
+    {
+      "where": "backend/app/routers/resources.py:149",
+      "call": "_safe_name(display_name)",
+      "would_be": "backend.app.routers.resources.upload_resource._safe_name",
+      "why": "call to a function nested inside the handler; whether nested defs are symbols is the extractor's choice."
+    },
+    {
+      "where": "backend/app/routers/resources.py:91, 173, 196, 211",
+      "call": "enqueue(\"ingestion\", worker.ingest_resource_job, resource.id)",
+      "would_be": "backend.app.worker.ingest_resource_job",
+      "why": "the job is passed as a reference to RQ, not called. The enqueue edge is required; an edge to the job is not expected."
+    },
+    {
+      "where": "backend/app/core/orchestrator.py:466",
+      "call": "enqueue(\"agents\", worker.run_agent_job, run.id)",
+      "would_be": "backend.app.worker.run_agent_job",
+      "why": "a reference handed to RQ, as above."
+    }
+  ],
+  "not_entry_points": [
+    "backend/app/mcp_server.py list_deadlines, get_agent_output, request_quiz (@mcp.tool) and agent_output_resource (@mcp.resource): MCP tools are called by the MCP framework, not HTTP routes; they are only reachable through the server mcp.run() starts, so they are not under backend.app.mcp_server.__main__ either.",
+    "backend/app/main.py dependency_cycle_rejected (@app.exception_handler) and lifespan (FastAPI lifespan): framework hooks, not routes.",
+    "backend/app/worker.py run_agent_job, ingest_resource_job: RQ jobs started by `rq worker`, no __main__.",
+    "backend/app/agents/*.py run(ctx): plug-in functions the registry calls dynamically.",
+    "backend/app/migrations/ (Alembic) and backend/app/core/tools.py, tool_loop.py: no entry points."
+  ],
+  "not_edges": [
+    {
+      "caller": "backend.app.core.queue.enqueue",
+      "callee": "backend.app.core.queue.enqueue",
+      "line": 29,
+      "why": "queue.enqueue(...) is rq's Queue.enqueue on a local Queue, not a recursive call to this function."
+    },
+    {
+      "caller": "mock_llm.main.fabricate",
+      "callee": "backend.app.core.registry.AgentRegistry.get",
+      "line": 62,
+      "why": "schema.get(key) is dict.get (and mock_llm never imports the backend)."
+    },
+    {
+      "caller": "backend.app.routers.quiz._quiz_run",
+      "callee": "backend.app.core.registry.AgentRegistry.get",
+      "line": 37,
+      "why": "db.get(AgentRun, ...) is SQLAlchemy Session.get. This caller has no key edges, so without this entry the no-wrong-edges test would never look at it."
+    },
+    {
+      "caller": "backend.app.routers.quiz._output_run",
+      "callee": "backend.app.core.registry.AgentRegistry.get",
+      "line": 48,
+      "why": "db.get(AgentRun, ...) is SQLAlchemy Session.get. This caller has no key edges, so without this entry the no-wrong-edges test would never look at it."
+    },
+    {
+      "caller": "backend.app.routers.flashcards._deck_run",
+      "callee": "backend.app.core.registry.AgentRegistry.get",
+      "line": 54,
+      "why": "db.get(AgentRun, ...) is SQLAlchemy Session.get. This caller has no key edges, so without this entry the no-wrong-edges test would never look at it."
+    },
+    {
+      "caller": "backend.app.routers.flashcards._output_run",
+      "callee": "backend.app.core.registry.AgentRegistry.get",
+      "line": 65,
+      "why": "db.get(AgentRun, ...) is SQLAlchemy Session.get. This caller has no key edges, so without this entry the no-wrong-edges test would never look at it."
+    },
+    {
+      "caller": "backend.app.core.orchestrator.latest_output_run",
+      "callee": "backend.app.core.registry.AgentRegistry.get",
+      "line": 135,
+      "why": "db.get(AgentRun, ...) is SQLAlchemy Session.get. This caller has no key edges, so without this entry the no-wrong-edges test would never look at it."
+    }
+  ]
+}

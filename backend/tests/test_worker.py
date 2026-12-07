@@ -185,3 +185,24 @@ def test_repo_deleted_while_processing_does_not_crash_the_worker(
     assert db.get(m.Repo, rid) is None
     assert "gone before it could be marked failed" in caplog.text
     assert not upload_path(rid, uploads).exists()
+
+
+def test_parsing_stage_builds_the_feature_graph_and_reports_parse_errors(
+    db, owner, tmp_path, model_calls
+):
+    uploads = tmp_path / "up"
+    files = {
+        "app.py": 'def helper():\n    return 1\n\n\nif __name__ == "__main__":\n    helper()\n',
+        "broken.py": "def oops(:\n",
+    }
+    repo = queue_repo(db, owner, uploads, zip_bytes(files))
+    assert run_once(db, uploads) is True
+    db.refresh(repo)
+    assert repo.status == m.RepoStatus.ready
+    assert [e["path"] for e in repo.error["parse_errors"]] == ["broken.py"]
+    names = set(db.scalars(select(m.Symbol.qualname).where(m.Symbol.repo_id == repo.id)))
+    assert names == {"app.helper", "app.__main__"}
+    edges = db.scalars(select(m.CallEdge).where(m.CallEdge.repo_id == repo.id)).all()
+    assert [(e.call_line, e.resolved) for e in edges] == [(6, True)]
+    assert db.scalar(select(m.Feature.id).where(m.Feature.repo_id == repo.id)) is not None
+    assert model_calls == [repo.id]  # the model stages run after the graph is built

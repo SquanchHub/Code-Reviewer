@@ -4,6 +4,7 @@ import { ApiError, api, beginAuthEpoch, setUnauthorizedHandler } from "../api/cl
 import type { Me } from "../api/types.ts";
 import { AuthContext, type AuthContextValue, type AuthState } from "./context.ts";
 import { isRole } from "./roles.ts";
+import { clearVivaSessionStorage } from "./storage.ts";
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
@@ -29,6 +30,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     // A newer refresh, sign-out or 401 superseded this one: report nothing, so a caller
     // (sign-in) never navigates on a user that isn't in state.
     if (id !== requestId.current) return null;
+    // Signed out (no cookie, expired, deactivated): drop anything a previous user left in this tab.
+    if (next.status === "anonymous") clearVivaSessionStorage();
     setState(next);
     return next.status === "authenticated" ? next.user : null;
   }, []);
@@ -40,6 +43,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear locally even if the server is unreachable; the cookie expires on its own.
     }
+    clearVivaSessionStorage();
     setState({ status: "anonymous", signedOut: true });
   }, []);
 
@@ -50,6 +54,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       requestId.current++;
+      clearVivaSessionStorage();
       setState({ status: "anonymous" });
     });
     return () => setUnauthorizedHandler(null);
