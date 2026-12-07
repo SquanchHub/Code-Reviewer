@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     MODEL_PROVIDER: str = "mock"
     # No default secret: auth (V-2) must refuse to issue tokens while this is empty.
     JWT_SECRET: str = ""
+    # Shared password of the synthetic demo accounts (app.seed, V-3). Never committed.
+    SEED_PASSWORD: str = ""
     UPLOAD_DIR: str = "./var/uploads"
     MODEL_LOG_PATH: str = "./var/model-log.jsonl"
     COOKIE_SECURE: bool = False
