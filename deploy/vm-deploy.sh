@@ -2,7 +2,13 @@
 # Runs on the VM as root, piped in by the CI deploy job (.gitlab-ci.yml, `deploy`).
 # Unpacks the commit's tracked files from /tmp/viva.tgz into /opt/viva/app and rebuilds the
 # stack there. The secrets stay in /opt/viva/.env, written by hand on the VM and never in git.
+#
+# bash reads a piped script as it runs, so a command that read stdin would swallow the rest of
+# it: everything is inside main(), parsed whole before anything runs, and the docker calls get
+# </dev/null.
 set -euo pipefail
+
+main() {
 
 cd /opt/viva
 if [ ! -f .env ]; then
@@ -30,13 +36,40 @@ rollback() {
   if [ -d /opt/viva/app.old ]; then
     rm -rf /opt/viva/app.failed && mv /opt/viva/app /opt/viva/app.failed
     mv /opt/viva/app.old /opt/viva/app
-    if ! (cd /opt/viva/app && docker compose up -d --build --remove-orphans); then
+    if ! (cd /opt/viva/app && docker compose up -d --build --remove-orphans </dev/null); then
       echo "the previous tree did not start either" >&2
     fi
   fi
   exit 1
 }
 
+# The worker has no healthcheck and the CI job only checks /api/health, so a worker that
+# crash-loops would leave uploads queued behind a green deploy. It must still be running, on
+# the same restart count, after a while.
+worker_state() {
+  local id
+  id=$(docker compose ps -q worker </dev/null)
+  [ -n "$id" ] || return 1
+  docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$id" </dev/null
+}
+worker_steady() {
+  local before after
+  before=$(worker_state) || return 1
+  sleep 20
+  after=$(worker_state) || return 1
+  [ "$before" = "$after" ] && [ "${after%% *}" = "true" ]
+}
+
 cd app
-docker compose up -d --build --remove-orphans || rollback
-docker image prune -f
+docker compose up -d --build --remove-orphans </dev/null || rollback
+if ! worker_steady; then
+  echo "the worker is not staying up" >&2
+  if ! docker compose logs --tail 30 worker </dev/null >&2; then
+    echo "(no worker logs)" >&2
+  fi
+  rollback
+fi
+docker image prune -f </dev/null
+}
+
+main "$@"
