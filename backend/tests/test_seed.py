@@ -2,7 +2,8 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import db as app_db
@@ -145,6 +146,42 @@ def test_fills_in_what_is_missing(db):
     assert ("prof1", "instructor") in roster(db)["CS639"]  # still enrolled
 
 
+# --- never trusts a row it didn't make ------------------------------------------------------
+
+
+def test_an_existing_account_with_another_role_is_not_enrolled(db):
+    db.add(m.User(username="prof1", password_hash="x", role=m.Role.student,
+                  display_name="Not a prof"))  # fmt: skip
+    db.commit()
+    result = seed.seed(db, PASSWORD)
+    assert (result.users, result.enrollments) == (10, 9)
+    assert result.warnings == ["prof1 exists as student, not instructor: not enrolled in CS639"]
+    assert "prof1" not in {name for name, _ in roster(db)["CS639"]}
+    assert user(db, "prof1").role == m.Role.student  # left alone
+
+
+def test_an_admin_with_another_role_is_reported(db):
+    db.add(m.User(username="admin1", password_hash="x", role=m.Role.student,
+                  display_name="Demoted"))  # fmt: skip
+    db.commit()
+    result = seed.seed(db, PASSWORD)
+    assert result.warnings == ["admin1 exists as student, not admin"]
+    assert user(db, "admin1").role == m.Role.student
+    assert {c.created_by for c in db.scalars(select(m.Course))} == {None}  # not the student
+
+
+@pytest.mark.parametrize("existing", ["Admin1", "STUDENT3"])
+def test_a_username_differing_only_by_case_stops_the_seed(db, existing):
+    db.add(m.User(username=existing, password_hash="x", role=m.Role.student,
+                  display_name="Clash"))  # fmt: skip
+    db.commit()
+    with pytest.raises(seed.SeedError, match=existing):
+        seed.seed(db, PASSWORD)
+    db.expire_all()
+    # all or nothing: the rows added before the clash were rolled back
+    assert (count(db, m.User), count(db, m.Course), count(db, m.Enrollment)) == (1, 0, 0)
+
+
 # --- refuses a missing or weak password ------------------------------------------------------
 
 
@@ -186,3 +223,54 @@ def test_main_without_seed_password_fails_and_writes_nothing(db, run_main, capsy
     err = capsys.readouterr().err
     assert "SEED_PASSWORD is not set" in err
     assert count(db, m.User) == 0
+
+
+def test_main_prints_warnings(db, run_main, capsys):
+    db.add(m.User(username="prof2", password_hash="x", role=m.Role.admin, display_name="X"))
+    db.commit()
+    assert run_main(PASSWORD) == 0
+    err = capsys.readouterr().err
+    assert "seed: warning: prof2 exists as admin, not instructor: not enrolled in CS540" in err
+
+
+def test_main_reports_a_case_clash_and_writes_nothing(db, run_main, capsys):
+    db.add(m.User(username="Prof1", password_hash="x", role=m.Role.instructor, display_name="X"))
+    db.commit()
+    assert run_main(PASSWORD) == 1
+    assert "'Prof1' already exists" in capsys.readouterr().err
+    assert count(db, m.User) == 1
+
+
+def test_main_without_tables_says_to_migrate(monkeypatch, capsys):
+    empty = create_engine("sqlite://")
+    monkeypatch.setattr(app_db, "SessionLocal", lambda: Session(bind=empty))
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+    get_settings.cache_clear()
+    try:
+        assert seed.main() == 1
+    finally:
+        get_settings.cache_clear()
+    assert "Run `alembic upgrade head` first" in capsys.readouterr().err
+
+
+def test_main_reports_a_concurrent_run(db, run_main, monkeypatch, capsys):
+    def clash(*_):
+        raise IntegrityError("INSERT", {}, Exception("duplicate"))
+
+    monkeypatch.setattr(seed, "_seed", clash)
+    assert run_main(PASSWORD) == 1
+    assert "Re-run it" in capsys.readouterr().err
+
+
+def test_main_with_an_unreachable_database_does_not_blame_migrations(monkeypatch, capsys):
+    unreachable = create_engine("sqlite:////nonexistent-dir-for-seed-test/x.db")
+    monkeypatch.setattr(app_db, "SessionLocal", lambda: Session(bind=unreachable))
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+    get_settings.cache_clear()
+    try:
+        assert seed.main() == 1
+    finally:
+        get_settings.cache_clear()
+    err = capsys.readouterr().err
+    assert "seed: database error (unable to open database file)." in err
+    assert "alembic" not in err

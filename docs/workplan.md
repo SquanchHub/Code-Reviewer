@@ -158,7 +158,8 @@ backend/
   alembic/ , alembic.ini      Ben (0001 initial); later migrations: owner of the change
   app/main.py                 Saeed; each router owner adds one include_router line
   app/config.py               Saeed (DATABASE_URL, MODEL_PROVIDER=mock, JWT_SECRET, UPLOAD_DIR,
-                              MODEL_LOG_PATH, COOKIE_SECURE, GEMINI_MODEL, GCP_PROJECT, GCP_LOCATION)
+                              MODEL_LOG_PATH, COOKIE_SECURE, GEMINI_MODEL, GCP_PROJECT, GCP_LOCATION,
+                              SEED_PASSWORD (V-3; never committed))
   app/db.py, app/models.py    Ben
   app/worker.py               Ben            (python -m app.worker; same image as backend)
   app/ingest/                 Ben            unzip.py, scrub.py
@@ -285,8 +286,10 @@ key lists every edge under every route; library calls are left out.
 
 `admin1` · `prof1` (instructor, CS639) · `prof2` (instructor, CS540) · `student1`–`student7`
 (CS639; 1–6 opted in, 7 not) · `student8` (CS540). The password comes from the env
-`SEED_PASSWORD`. It is set in the VM's `.env` and in each person's local `.env`, and is
-**never committed**.
+`SEED_PASSWORD` (at least 12 characters; quote it in `.env` if it contains `#`). It is set in
+the VM's `.env` and in each person's local `.env`, and is **never committed**. Run
+`alembic upgrade head` before `python -m app.seed`. The seed only adds missing rows, never
+changes existing ones, and stops if a username already exists in a different case.
 
 ---
 
