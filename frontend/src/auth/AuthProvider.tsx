@@ -44,7 +44,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       // Clear locally even if the server is unreachable; the cookie expires on its own.
     }
     clearVivaSessionStorage();
-    setState({ status: "anonymous" });
+    setState({ status: "anonymous", signedOut: true });
   }, []);
 
   useEffect(() => {

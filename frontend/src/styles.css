@@ -510,6 +510,25 @@ pre,
   margin-bottom: 14px;
 }
 
+/* ---- Screen 1: sign in ---- */
+
+.card.sign-in {
+  max-width: 420px;
+  margin-top: 48px;
+}
+.sign-in-title {
+  color: var(--brand);
+}
+.sign-in-lead {
+  margin-bottom: 18px;
+}
+.sign-in-error {
+  margin: -6px 0 12px;
+}
+.btn.sign-in-submit {
+  width: 100%;
+}
+
 /* ---- Screen 3: upload and processing ---- */
 
 .field-label {
