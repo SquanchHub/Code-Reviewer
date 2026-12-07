@@ -77,25 +77,25 @@ the session's own repo, and at most 6 tool calls are allowed per turn.
 
 | # | Threat | Mitigation | Evidence | Status |
 |---|---|---|---|---|
-| T5 | A student's zip contains real secrets that end up in the database or in a prompt. | The worker scrubs every text file with `detect-secrets` before anything is stored, replacing each value with `[REDACTED:<type>]`. Whole files matching `.env*`, `*.pem`, `id_rsa*`, `*.key` are redacted. Only scrubbed text is stored, and prompts are built only from stored text. The zip is deleted after the scrub. | `app/ingest/scrub.py`; worker test `test_security_fixture_is_stored_scrubbed`; eval case **s04** searches the model request log, every message sent and the stored files for the five planted values. | main (scrub); worker in MR !14; s04 in MR !26 |
-| T6 | The assignment spec carries a secret, since it is stored and sent outside the zip path. | `POST /repos/{id}/spec` runs the same scrub before storing. | `test_spec_is_scrubbed_before_it_is_stored` | MR !25 |
+| T5 | A student's zip contains real secrets that end up in the database or in a prompt. | The worker scrubs every text file with `detect-secrets` before anything is stored, replacing each value with `[REDACTED:<type>]`. Whole files matching `.env*`, `*.pem`, `id_rsa*`, `*.key` are redacted. Only scrubbed text is stored, and prompts are built only from stored text. The zip is deleted after the scrub. | `app/ingest/scrub.py`; worker test `test_security_fixture_is_stored_scrubbed`; eval case **s04** searches the model request log, every message sent and the stored files for the five planted values. | main (scrub and worker); s04 in MR !26 |
+| T6 | The assignment spec carries a secret, since it is stored and sent outside the zip path. | `POST /repos/{id}/spec` runs the same scrub before storing. | `test_spec_is_scrubbed_before_it_is_stored` | main |
 | T7 | `detect-secrets` misses an unusual secret format. | The scrub report shows counts per file so students can see what was caught. | | **accepted**: a scanner can't catch every format; the uploads are student coursework on a course server, and the spec chose an existing scanner over our own regexes. |
-| T8 | A secret is committed to this repository. | CI secret detection runs on every push. Fake secrets for tests are generated at test time by `fixtures/security_repo/build.py` (flag F10), so none is in git. A full-history scan runs before submission (B-9). | Section 5: 0 secret-detection findings on `main`. | main; history scan planned (B-9, Ben) |
+| T8 | A secret is committed to this repository. | CI secret detection runs on every push. Fake secrets for tests are generated at test time by `fixtures/security_repo/build.py` (flag F10), so none is in git. A full-history scan was run on Dec 6 (B-9). | Section 5: 0 secret-detection findings on `main`; section 5.1: the full-history scan found no real secret. | main; history scan done |
 
 ### 3.3 Uploads
 
 | # | Threat | Mitigation | Evidence | Status |
 |---|---|---|---|---|
-| T9 | Zip bomb: a small zip that expands to gigabytes, or holds huge numbers of entries. | Checked from the central directory before any entry is read: at most 2,000 files, 10,000 entries of any kind (F16), 100 MB uncompressed in total, and reading stops if real sizes exceed what the directory claimed. | `app/ingest/unzip.py` `Limits`, `check_zip`; `tests/test_ingest_unzip.py` | main; upload-time check in MR !21 |
-| T10 | An oversized upload fills the disk or memory. | 20 MB for zips and 50 KB for specs. A Content-Length over the limit is refused before reading. A body without one (chunked transfer) is cut off while it streams, before the multipart parser can spool it. | `test_zip_over_20_mb_refused_from_content_length`; `test_chunked_upload_over_20_mb_stops_at_the_limit` | MR !21; chunked fix in the follow-up MR stacked on !25 |
+| T9 | Zip bomb: a small zip that expands to gigabytes, or holds huge numbers of entries. | Checked from the central directory before any entry is read: at most 2,000 files, 10,000 entries of any kind (F16), 100 MB uncompressed in total, and reading stops if real sizes exceed what the directory claimed. | `app/ingest/unzip.py` `Limits`, `check_zip`; `tests/test_ingest_unzip.py` | main |
+| T10 | An oversized upload fills the disk or memory. | 20 MB for zips and 50 KB for specs. A Content-Length over the limit is refused before reading. A body without one (chunked transfer) is cut off while it streams, before the multipart parser can spool it. | `test_zip_over_20_mb_refused_from_content_length`; `test_chunked_upload_over_20_mb_stops_at_the_limit` | main (!21, chunked fix in !27) |
 | T11 | Zip slip: an entry named `../../app/main.py` or an absolute path overwrites server files. | Entries are never extracted to disk; they are read in memory. Absolute paths, drive paths, `..`, NUL bytes and symlinks are rejected anyway. The zip itself is saved under a server-chosen name (`<repo id>.zip`), never the uploaded file name. | `app/ingest/unzip.py`; `tests/test_ingest_unzip.py` | main |
-| T12 | A delete races the worker: the row disappears while the worker is writing it. | `DELETE /repos/{id}` locks the row (`SELECT ... FOR UPDATE`) and checks its status on the locked row; the worker claims with `FOR UPDATE SKIP LOCKED`. The worker's failure handler copes with a missing row. | `test_delete_checks_the_status_on_a_locked_row_on_mysql`; `test_repo_deleted_while_processing_does_not_crash_the_worker` | MR !25 |
+| T12 | A delete races the worker: the row disappears while the worker is writing it. | `DELETE /repos/{id}` locks the row (`SELECT ... FOR UPDATE`) and checks its status on the locked row; the worker claims with `FOR UPDATE SKIP LOCKED`. The worker's failure handler copes with a missing row. | `test_delete_checks_the_status_on_a_locked_row_on_mysql`; `test_repo_deleted_while_processing_does_not_crash_the_worker` | main |
 
 ### 3.4 Access control
 
 | # | Threat | Mitigation | Evidence | Status |
 |---|---|---|---|---|
-| T13 | IDOR: a student changes an id in the URL to read another student's repo, session or answer. | Every repo, session and answer route loads its object through `get_owned_*`, which returns **404** for anyone else's object, so existence isn't leaked either. | `tests/test_repos.py` (404 for another student on every repo route); acceptance check 8 in workplan §2 | routes in MR !21/!25; `get_owned_*` planned (V-2, Vincent) |
+| T13 | IDOR: a student changes an id in the URL to read another student's repo, session or answer. | Every repo, session and answer route loads its object through `get_owned_*`, which returns **404** for anyone else's object, so existence isn't leaked either. | `tests/test_repos.py` (404 for another student on every repo route); acceptance check 8 in workplan §2 | main (`get_owned_*` in `app/auth/deps.py`, V-2); the repos router is not yet mounted in `app/main.py` (Ben, next MR) |
 | T14 | Instructor de-anonymization: an instructor works out which student gave which answer. | The class view returns nothing below 5 opted-in students (k of at least 5). Instructor queries read views without user columns, and disputed scores are shown without names. Students opt in with `share_with_instructor`. | Spec acceptance row "Instructor view and disputed scores" | planned (Vincent) |
 | T15 | Admin overreach: an admin reads student code or answers, or locks everyone out. | Admin endpoints manage accounts, courses and enrolment only, and cannot read repos, code, answers or scores. Every admin action and every instructor band change is written to `audit_log`. Demoting the last admin is refused. | Spec acceptance row "Admin console" | planned (Vincent) |
 
@@ -103,8 +103,8 @@ the session's own repo, and at most 6 tool calls are allowed per turn.
 
 | # | Threat | Mitigation | Evidence | Status |
 |---|---|---|---|---|
-| T16 | JWT theft, through XSS or by reading the cookie. | The session JWT is in an httpOnly cookie, so page scripts can't read it, and it is `Secure` in the deployment (`COOKIE_SECURE`). The React app renders text, not HTML (no `dangerouslySetInnerHTML` in `frontend/src`), so model output and repo text can't inject script. | `app/config.py` `COOKIE_SECURE` | cookie planned (V-2, Vincent); frontend main |
-| T17 | CSRF: another site makes the browser send a request with the session cookie. | The cookie is `SameSite`, and the app calls only same-origin `/api` through the nginx proxy, so no cross-origin requests are needed. | `frontend/src/api/client.ts` (`API_BASE = "/api"`) | planned (V-2, Vincent) |
+| T16 | JWT theft, through XSS or by reading the cookie. | The session JWT is in an httpOnly cookie that expires after 8 hours, so page scripts can't read it, and it is `Secure` in the deployment (`COOKIE_SECURE`). The React app renders text, not HTML (no `dangerouslySetInnerHTML` in `frontend/src`), so model output and repo text can't inject script. | `app/routers/auth.py` (`httponly=True`); `app/config.py` `COOKIE_SECURE` | main |
+| T17 | CSRF: another site makes the browser send a request with the session cookie. | The cookie is `SameSite=Lax`, and the app calls only same-origin `/api` through the nginx proxy, so no cross-origin requests are needed. | `app/routers/auth.py` (`samesite="lax"`); `frontend/src/api/client.ts` (`API_BASE = "/api"`) | main |
 | T18 | `JWT_SECRET` or the database password leaks. | They live only in the VM's `.env`, which is not in git (`.env.example` holds placeholders). CI deploys with Workload Identity Federation, so GitLab stores no GCP key. | | planned (V-1, Vincent) |
 
 ### 3.6 Cost abuse
@@ -124,8 +124,8 @@ the session's own repo, and at most 6 tool calls are allowed per turn.
 
 ## 5. SAST and secret-detection findings on `main`
 
-From the latest `main` pipeline (commit `6bc55bf`, Dec 6): **secret detection: 0 findings.
-SAST (semgrep): 11 findings**, explained below.
+From the latest `main` pipeline (commit `1afa2d4`, Dec 6): **secret detection: 0 findings.
+SAST (semgrep): 12 findings**, explained below.
 
 | # | Severity | Rule | Location | Explanation |
 |---|---|---|---|---|
@@ -140,7 +140,22 @@ SAST (semgrep): 11 findings**, explained below.
 | 9 | High | nodejs_scan SSRF | `fixtures/repos/qna-63/frontend/staff/src/lib/api.ts:66` | Same as 6. |
 | 10 | High | nodejs_scan SSRF | `fixtures/repos/qna-63/frontend/student/src/lib/api.ts:12` | Same as 6. |
 | 11 | High | nodejs_scan SSRF | `frontend/src/api/client.ts:68` | **False positive.** `fetch(\`${API_BASE}${path}\`)` runs in the user's browser, not on a server, and `API_BASE` is the constant `"/api"`, so every request goes to Viva's own origin. Server-side request forgery needs a server making the request. |
+| 12 | Info | bandit B101 (assert) | `backend/app/auth/errors.py:35` | `assert isinstance(exc, AuthError)` in the exception handler `_handle`. The handler is registered only for `AuthError`, so the assert only narrows the type for the checker. Same reasoning as 1. |
 
-None of the 11 needs a code change. Findings 4 to 10 come from fixture repos, which are test data.
+None of the 12 needs a code change. Findings 4 to 10 come from fixture repos, which are test data.
 We considered excluding `fixtures/` from SAST, but changing the CI scanner settings would weaken CI
 (R11), so they are explained here instead.
+
+### 5.1 Full-history secret scan
+
+On Dec 6 we ran `detect-secrets` over every commit on every branch (`git log -p --all`), since CI only
+scans what each push changes. It reported **103 findings, none of them a real secret**:
+
+| Count | Detector | Where | Explanation |
+|---|---|---|---|
+| 99 | Base64 High Entropy String | `frontend/package-lock.json` | The `integrity` fields: sha512 hashes of npm packages, which are public. |
+| 2 | Secret Keyword | `backend/app/ingest/scrub.py` | `PRIVATE_KEY = "Private Key"`, the name of a detector type used in the redaction label, not a key. |
+| 1 | Secret Keyword | `backend/tests/test_ingest_scrub.py` | `NAME_SECRET = "load_" + fake(...)`: the test builds its fake value from fragments at run time (F10), so no secret is in git. |
+| 1 | Secret Keyword | `.gitlab-ci.yml` | `SECRET_DETECTION_ENABLED: 'true'`, the setting that turns on CI secret detection. |
+
+Nothing needed rotating, and no history rewrite was needed.
