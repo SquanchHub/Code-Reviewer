@@ -8,6 +8,9 @@ by mistake. Each is plain, portable ``CREATE VIEW`` SQL (SQLite in tests, MySQL 
   the anonymized view (``share_with_instructor``). A course with none has no row.
 * ``v_course_answer_bands``: per course, question type and band, the number of scored answers
   (``band`` not NULL) by those opted-in students on their repos in that course.
+* ``v_course_answering``: per course, how many of those opted-in students have at least one
+  scored answer counted in ``v_course_answer_bands``. Readiness needs ``MIN_OPTED_IN`` of them
+  too, or one student's bands could be the whole class view.
 * ``v_course_flags``: every disputed score with its question, citation, answer and scoring,
   keyed by the repo's course. No student, session or repo column.
 
@@ -50,6 +53,20 @@ WHERE e.course_role = 'student'
   AND u.share_with_instructor = 1
   AND a.band IS NOT NULL
 GROUP BY r.course_id, q.type, a.band
+""",
+    "v_course_answering": """
+SELECT r.course_id AS course_id, COUNT(DISTINCT r.owner_id) AS answering_count
+FROM answers a
+JOIN review_sessions s ON s.id = a.session_id
+JOIN repos r ON r.id = s.repo_id AND r.owner_id = s.user_id
+JOIN users u ON u.id = r.owner_id
+JOIN enrollments e ON e.course_id = r.course_id AND e.user_id = r.owner_id
+WHERE e.course_role = 'student'
+  AND u.role = 'student'
+  AND u.active = 1
+  AND u.share_with_instructor = 1
+  AND a.band IS NOT NULL
+GROUP BY r.course_id
 """,
     "v_course_flags": """
 SELECT f.id AS flag_id, r.course_id AS course_id, f.status AS status, f.reason AS reason,

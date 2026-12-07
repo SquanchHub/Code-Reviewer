@@ -133,6 +133,7 @@ def test_views_work_on_both_schemas(schema, request):
         "SELECT question_type, band, answer_count FROM v_course_answer_bands"
     )).all())  # fmt: skip
     assert rows == {("why", "weak", 1), ("tradeoff", "strong", 1)}
+    assert db.execute(text("SELECT answering_count FROM v_course_answering")).scalar() == 2
 
 
 def test_opted_in_ignores_inactive_and_non_students(c):
@@ -211,11 +212,34 @@ def test_readiness_is_null_below_five_opted_in(c, client_as):
     assert r.json() == {"opted_in_count": 4, "question_types": None}
 
 
+def test_readiness_is_null_until_five_opted_in_students_have_answers(c, client_as):
+    # Five opted in but one answering: the "class" counts would be that one student's bands.
+    c.opt_in(6)
+    c.answer(c.students[0], Band.weak)
+    c.answer(c.students[1], None)  # not scored: doesn't count as answering
+    c.db.commit()
+    r = client_as("prof").get(f"/api/instructor/courses/{c.cs639.id}/readiness")
+    assert r.json() == {"opted_in_count": 6, "question_types": None}
+    for s in c.students[2:5]:
+        c.answer(s, Band.strong)
+    c.db.commit()
+    assert client_as("prof").get(
+        f"/api/instructor/courses/{c.cs639.id}/readiness"
+    ).json()["question_types"] is None  # four answering
+    c.answer(c.students[5], Band.partial)
+    c.db.commit()
+    body = client_as("prof").get(f"/api/instructor/courses/{c.cs639.id}/readiness").json()
+    rows = {row["type"]: row["band_counts"] for row in body["question_types"]}
+    assert rows["why"] == {"strong": 3, "partial": 1, "weak": 1, "not_yet": 0}
+
+
 def test_readiness_counts_opted_in_answers_by_type(c, client_as):
     c.opt_in(5)
     c.answer(c.students[0], Band.weak, "why")
     c.answer(c.students[1], Band.weak, "why")
     c.answer(c.students[2], Band.strong, "what_if")
+    c.answer(c.students[3], Band.partial, "trace")
+    c.answer(c.students[4], Band.partial, "trace")
     c.answer(c.students[5], Band.strong, "why")  # s6 did not opt in
     c.answer(c.students[0], Band.strong, "why", course=c.cs1)  # another course's repo
     c.db.commit()

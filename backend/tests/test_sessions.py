@@ -89,12 +89,13 @@ def world(db, monkeypatch):
     sleeps: list[float] = []
     monkeypatch.setattr(interviewer, "_sleep", sleeps.append)
     recomputes: list[tuple[int, int]] = []
+    real_recompute = mastery.recompute_mastery
 
     def recompute_spy(db_, user_id, repo_id):
         recomputes.append((user_id, repo_id))
-        mastery.recompute_mastery(db_, user_id, repo_id)
+        real_recompute(db_, user_id, repo_id)
 
-    monkeypatch.setattr(sessions, "recompute_mastery", recompute_spy)
+    monkeypatch.setattr(mastery, "recompute_mastery", recompute_spy)  # what refresh_mastery calls
 
     holder = {"provider": Recording()}
     app = FastAPI()
@@ -225,6 +226,38 @@ def test_a_session_never_ended_still_updates_mastery(world):
     }
     assert bands == mastery.feature_bands(w.db, w.owner.id, w.repo.id)
     assert bands[q["question"]["feature_id"]] != m.Band.not_yet
+
+
+def test_a_failed_mastery_recompute_never_loses_the_score(world, monkeypatch, caplog):
+    # Two tabs of one student can race on the mastery cache's primary key. The recompute runs
+    # after the answer is committed, so a clash there costs a stale cache, not the score.
+    w = world
+    s = start(w)
+    q = nxt(w, s["id"])
+
+    def clash(db_, user_id, repo_id):
+        db_.add(m.Mastery(user_id=user_id, feature_id=q["question"]["feature_id"],
+                          band=m.Band.weak))  # fmt: skip
+        db_.flush()
+        db_.add(m.Mastery(user_id=user_id, feature_id=q["question"]["feature_id"],
+                          band=m.Band.weak))  # fmt: skip
+        db_.flush()  # duplicate key, as the second of two racing inserts would get
+
+    monkeypatch.setattr(mastery, "recompute_mastery", clash)
+    res = answer(w, s["id"], q["question"]["id"], LONG)
+    assert res["band"] is not None
+    w.db.expire_all()
+    saved = w.db.get(m.Answer, res["answer_id"])
+    assert saved.band is not None and saved.band.value == res["band"]
+    assert "mastery recompute failed" in caplog.text
+
+
+def test_refresh_mastery_refuses_uncommitted_changes(world):
+    w = world
+    w.owner.display_name = "changed"
+    with pytest.raises(RuntimeError):
+        mastery.refresh_mastery(w.db, w.owner.id, w.repo.id)
+    w.db.rollback()
 
 
 def test_explanation_is_returned_only_by_the_answers_response(world):

@@ -10,13 +10,15 @@ Every route needs the ``instructor`` role (403 otherwise). Course-scoped routes 
 (or flag) answers 404, as if it didn't exist.
 
 Student data is read only through the views in ``app.instructor_views``, which have no user id,
-username or display name. Readiness is ``null`` below ``MIN_OPTED_IN`` opted-in students, so no
-one can be singled out. Flags are shown for every student of the course (a dispute asks for a
+username or display name. Readiness is ``null`` below ``MIN_OPTED_IN`` opted-in students, and
+below ``MIN_OPTED_IN`` opted-in students with a scored answer (five opted in but one answering
+would show that one student's bands), so no one can be singled out. Flags are shown for every student of the course (a dispute asks for a
 review; opting in is about the class view), but without anything that names the student.
 
 Deciding a flag writes ``answers.band`` (on a change), the flag's decision, one ``audit_log`` row
 (action ``band_changed`` for both decisions; ``detail.decision`` is ``upheld`` or ``changed``)
-and the student's recomputed ``mastery``, all in one transaction. The instructor's reason is
+in one transaction, then the student's recomputed ``mastery`` in its own
+(``refresh_mastery``). The instructor's reason is
 kept in that row for the record; ``GET /admin/audit`` leaves it out (admins don't read work).
 """
 
@@ -38,7 +40,7 @@ from app.auth.deps import require_role
 from app.auth.errors import AuthError, not_found
 from app.db import get_db
 from app.graph.citations import split_lines
-from app.mastery import recompute_mastery
+from app.mastery import refresh_mastery
 from app.models import (
     Answer,
     Band,
@@ -90,6 +92,14 @@ def _opted_in(db: Session, course_id: int) -> int:
     return int(count or 0)
 
 
+def _answering(db: Session, course_id: int) -> int:
+    count = db.execute(
+        text("SELECT answering_count FROM v_course_answering WHERE course_id = :cid"),
+        {"cid": course_id},
+    ).scalar()
+    return int(count or 0)
+
+
 @router.get("/courses")
 def list_courses(
     user: User = Depends(instructor), db: Session = Depends(get_db)
@@ -135,11 +145,12 @@ def course_readiness(
     course_id: int, user: User = Depends(instructor), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Scored answers per question type and band, by opted-in students. ``question_types`` is
-    ``null`` below ``MIN_OPTED_IN``. ``not_yet`` is always 0 here: an answer is scored
+    ``null`` below ``MIN_OPTED_IN`` opted-in students, or below that many of them with a scored
+    answer. ``not_yet`` is always 0 here: an answer is scored
     ``strong``/``partial``/``weak`` or not at all; the key is kept so every band is present."""
     _taught_course(db, user, course_id)
     opted_in = _opted_in(db, course_id)
-    if opted_in < MIN_OPTED_IN:
+    if opted_in < MIN_OPTED_IN or _answering(db, course_id) < MIN_OPTED_IN:
         return {"opted_in_count": opted_in, "question_types": None}
     counts = {qt.value: {b.value: 0 for b in Band} for qt in QuestionType}
     for qtype, band, n in db.execute(
@@ -275,8 +286,9 @@ def decide_flag(
     else:
         flag.status = FlagStatus.upheld
         write_audit(db, user.id, "band_changed", "flag", flag.id, detail)
-    recompute_mastery(db, session.user_id, session.repo_id)
     db.commit()
+    # The student's mastery cache, after the decision is saved (see app.mastery).
+    refresh_mastery(db, session.user_id, session.repo_id)
     return {
         "flag_id": flag.id,
         "status": flag.status.value,

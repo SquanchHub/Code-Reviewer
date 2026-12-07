@@ -44,7 +44,7 @@ from app.ai.provider import ModelProvider, ModelUnavailable, get_provider
 from app.ai.tools import utcnow
 from app.auth.deps import current_user, get_owned_answer, get_owned_repo, get_owned_session
 from app.db import get_db
-from app.mastery import recompute_mastery
+from app.mastery import refresh_mastery
 from app.models import (
     Answer,
     Feature,
@@ -286,11 +286,6 @@ def submit_answer(
     except ModelUnavailable as exc:
         _unavailable(db, exc, keep=True)
 
-    if answer.band is not None:
-        # F2: keep the mastery cache in step with the graph's live node colours, so a session
-        # the student never ends still counts. /end recomputes again (cheap, idempotent).
-        recompute_mastery(db, session.user_id, session.repo_id)
-
     if follow_up is not None:
         session.current_question_id = follow_up.id
         session.current_parent_answer_id = answer.id
@@ -298,6 +293,11 @@ def submit_answer(
         session.current_question_id = None
         session.current_parent_answer_id = None
     db.commit()
+    if answer.band is not None:
+        # F2: keep the mastery cache in step with the graph's live node colours, so a session
+        # the student never ends still counts. /end recomputes again (cheap, idempotent).
+        # After the commit, so a clash on the cache can't take the score with it.
+        refresh_mastery(db, session.user_id, session.repo_id)
     return {
         "answer_id": answer.id,
         "band": answer.band.value if answer.band else None,
@@ -316,9 +316,8 @@ def end_session(
         session.ended_at = utcnow()
         session.current_question_id = None
         session.current_parent_answer_id = None
-        db.flush()
-        recompute_mastery(db, session.user_id, session.repo_id)
         db.commit()
+        refresh_mastery(db, session.user_id, session.repo_id)
     return {"repo_id": session.repo_id, "status": session.status.value}
 
 
