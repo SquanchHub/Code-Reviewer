@@ -1,13 +1,3 @@
-## Your Team
-
-- Ben Zhang (jzhang2789@wisc.edu)
-- Arjun Kaneriya (kaneriya@wisc.edu)
-- Saeed Almheiri (smalmheiri@wisc.edu)
-- Vincent Zhou (vzhou2@wisc.edu)
-
-Reach your partner directly by emailing the address above — it's their @wisc.edu NetID email.
----
-
 # Final Project — Full-Stack Smart Application
 
 This repository is the starting point for your team's final project. It is
